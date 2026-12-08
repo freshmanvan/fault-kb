@@ -1,0 +1,31 @@
+# deployment.lock —— 部署固化清单（样例；实际文件由 scripts/gen-deployment-lock.ps1 生成）
+# 生成时间: 2026-12-08T10:00:00+08:00
+# 说明: 本文件记录部署环境的确切版本组合。系统装完即冻结，重建时按此逐项复原。
+
+[os]
+caption   = Microsoft Windows 10 专业版
+version   = 10.0.19045 (build 19045)
+hostname  = KB-SERVER-01
+timezone  = China Standard Time
+
+[runtime]
+python    = Python 3.13.9
+node      = v24.20.0
+pnpm      = 9.15.0
+
+[python-packages]
+  fastapi==0.115.6
+  pydantic==2.9.2
+  pydantic-settings==2.6.1
+  uvicorn==0.32.1
+  # …（完整冻结列表，由 pip freeze 生成）
+
+[gpu]
+  NVIDIA GeForce RTX 5070 Ti, 591.44, 16376 MiB
+  driver    = 591.44
+
+[git]
+  commit = a1b2c3d
+  branch = main
+  tag    = v0.1.0-p0
+  dirty  = no

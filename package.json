@@ -1,0 +1,20 @@
+{
+  "name": "fault-kb",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Fault analysis knowledge base - monorepo (api / worker / admin)",
+  "packageManager": "pnpm@12.26.0",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "check": "powershell -ExecutionPolicy Bypass -File scripts/check.ps1",
+    "check:web-only": "powershell -ExecutionPolicy Bypass -File scripts/check.ps1 -SkipApi",
+    "lint": "pnpm -r --if-present run lint",
+    "typecheck": "pnpm -r --if-present run typecheck",
+    "test": "pnpm -r --if-present run test",
+    "build": "pnpm -r --if-present run build",
+    "dev:worker": "pnpm --filter @fault-kb/worker dev",
+    "dev:admin": "pnpm --filter @fault-kb/admin dev"
+  }
+}

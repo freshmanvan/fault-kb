@@ -1,0 +1,54 @@
+"""配置中心（设计 6.2 / 3.4）。
+
+原则：**任何可变项都不硬编码**——阈值、模型名、base_url、开关全部来自环境变量或 `.env`。
+P0-1 只落最小集；后续阶段按需扩展（阈值 τ_low/τ_high、model_registry、检索参数等）。
+"""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+VisionFallbackMode = Literal["off", "on_demand", "always"]
+
+
+class Settings(BaseSettings):
+    """运行时配置。环境变量优先级高于 `.env`。"""
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        env_prefix="KB_",
+        extra="ignore",
+    )
+
+    # --- 基础 ---
+    app_env: Literal["dev", "staging", "prod"] = "dev"
+    app_version: str = "0.1.0"
+    debug: bool = False
+
+    # --- 数据库（P0-6 落地） ---
+    database_url: str = "postgresql+psycopg://kb:kb@127.0.0.1:5432/kb"
+    db_pool_size: int = 5
+
+    # --- 缓存 / 队列（Memurai 或 WSL2 内 Redis） ---
+    redis_url: str = "redis://127.0.0.1:6379/0"
+
+    # --- 本地推理服务（P0-10 落地；替代 TEI） ---
+    embed_base_url: str = "http://127.0.0.1:8001"
+    rerank_base_url: str = "http://127.0.0.1:8002"
+    ocr_base_url: str = "http://127.0.0.1:8003"
+
+    # --- 生成侧：单位统一 API / 开发期 DeepSeek ---
+    llm_base_url: str = "https://api.deepseek.com/v1"
+    llm_api_key: str = Field(default="", repr=False)
+    llm_model_chat: str = "deepseek-chat"
+    llm_supports_vision: bool = False
+
+    # --- 视觉兜底开关（设计 3.4(2)，P0-12 落地） ---
+    vision_fallback_mode: VisionFallbackMode = "off"
+
+
+settings = Settings()

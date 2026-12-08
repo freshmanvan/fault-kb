@@ -1,0 +1,24 @@
+# 统一行尾：仓库内一律 LF（Windows 开发机由 core.autocrlf 处理检出）
+* text=auto eol=lf
+
+# 脚本：PowerShell 允许 CRLF，其余保持 LF
+*.ps1           text eol=crlf
+*.bat           text eol=crlf
+*.cmd           text eol=crlf
+*.sh            text eol=lf
+
+# 二进制
+*.png  binary
+*.jpg  binary
+*.jpeg binary
+*.pdf  binary
+*.ico  binary
+*.woff binary
+*.woff2 binary
+*.npy  binary
+*.onnx binary
+
+# 生成物与快照：不参与 diff 统计
+deployment.lock      text eol=lf
+pnpm-lock.yaml       text eol=lf
+uv.lock              text eol=lf
