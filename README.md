@@ -117,6 +117,27 @@ cd D:\知识库\fault-kb
 
 **运行时依赖安装**（PostgreSQL + MinIO + Caddy + NSSM 服务化）见 [`docs/p0-2-runbook.md`](docs/p0-2-runbook.md)。
 
+### 数据库初始化（I0-1）
+
+```powershell
+# 一条命令：建角色 kb → 建库 kb → 装 vector/pg_trgm/ltree → 自检
+powershell -ExecutionPolicy Bypass -File scripts\db-init.ps1
+
+# 顺带做参数调优（shared_buffers 等，改完需重启服务）
+powershell -ExecutionPolicy Bypass -File scripts\db-init.ps1 -Tuning
+```
+
+脚本会：自动探测 `psql`（注册表 → 常见路径 → PATH）→ 交互式输入 `postgres` 密码 → 生成 24 位强密码给角色 `kb` → 执行 `db\init\` 下的 SQL → 最后打印一行 `KB_DATABASE_URL` 供写入 `services\api\.env`。
+
+也可单独跑某个 SQL：
+
+```powershell
+$psql = 'D:\PostgreSQL\16\bin\psql.exe'
+& $psql -U postgres -d postgres -v kb_password='<强密码>' -f db\init\001_role_and_db.sql
+& $psql -U postgres -d kb       -f db\init\002_extensions.sql
+& $psql -U postgres -d kb       -f db\init\099_verify.sql
+```
+
 **为什么要 windows 也跑一遍**：路径分隔符、文件编码、长路径、`\r\n` 这类问题只有 Windows 上才暴露，而部署目标正是 Windows。
 
 ---
