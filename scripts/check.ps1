@@ -100,28 +100,27 @@ if (-not $SkipApi) {
 
 # ---------------------------------------------------------------- 前端
 if (-not $SkipWeb) {
-    Write-Section "WEB · lint + typecheck + test + build"
+    Write-Section "WEB · build + test"
 
-    $webApps = @()
-    foreach ($app in @("apps\worker", "apps\admin")) {
-        $pkg = Join-Path $RepoRoot (Join-Path $app "package.json")
-        if (Test-Path $pkg) { $webApps += $app }
-    }
-
-    if ($webApps.Count -eq 0) {
-        Write-Host "[skip] apps/ 下尚无前端工程（P0-8 落地后自动启用）" -ForegroundColor Yellow
+    $webPkg = Join-Path $RepoRoot "apps\package.json"
+    if (-not (Test-Path $webPkg)) {
+        Write-Host "[skip] apps/ 下无前端工程" -ForegroundColor Yellow
     }
     else {
-        $pnpm = Get-Command pnpm -ErrorAction SilentlyContinue
-        if (-not $pnpm) {
-            Write-Host "[FAIL] 未找到 pnpm（corepack enable 或 npm i -g pnpm@9）" -ForegroundColor Red
-            [void]$failures.Add("pnpm 缺失")
+        $npm = Get-Command npm -ErrorAction SilentlyContinue
+        if (-not $npm) {
+            Write-Host "[FAIL] 未找到 npm" -ForegroundColor Red
+            [void]$failures.Add("npm 缺失")
         }
         else {
-            Invoke-Step "pnpm lint"      $RepoRoot { & pnpm -r --if-present run lint }
-            Invoke-Step "pnpm typecheck" $RepoRoot { & pnpm -r --if-present run typecheck }
-            Invoke-Step "pnpm test"      $RepoRoot { & pnpm -r --if-present run test }
-            Invoke-Step "pnpm build"     $RepoRoot { & pnpm -r --if-present run build }
+            $webModules = Join-Path $RepoRoot "apps\node_modules"
+            if (-not (Test-Path $webModules)) {
+                Write-Host "[info] apps/node_modules 缺失，先执行 npm --prefix apps ci" -ForegroundColor Yellow
+                Invoke-Step "npm ci" $RepoRoot { & npm --prefix apps ci }
+            }
+            # build 内含 vue-tsc --noEmit（类型检查）
+            Invoke-Step "npm build" $RepoRoot { & npm --prefix apps run build }
+            Invoke-Step "npm test"  $RepoRoot { & npm --prefix apps run test }
         }
     }
 }

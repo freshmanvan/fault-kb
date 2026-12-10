@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 
 
 def test_healthz_ok(client: TestClient) -> None:
-    resp = client.get("/api/healthz")
+    resp = client.get("/api/v1/healthz")
     assert resp.status_code == 200
 
     body = resp.json()

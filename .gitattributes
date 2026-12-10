@@ -20,5 +20,5 @@
 
 # 生成物与快照：不参与 diff 统计
 deployment.lock      text eol=lf
-pnpm-lock.yaml       text eol=lf
+package-lock.json    text eol=lf
 uv.lock              text eol=lf

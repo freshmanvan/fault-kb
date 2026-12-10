@@ -1,29 +1,31 @@
-# fault-kb · 故障分析知识库系统（monorepo）
+# fault-kb · 智能诊断故障知识库系统（monorepo）
 
-> 配套设计：《故障分析知识库系统设计方案.md》v1.5 ｜ 实施计划：《故障分析知识库系统·项目实施计划表.md》v1.4
-> 当前阶段：**P0-1 仓库与 CI**（后端先行；双前端在 P0-8 落地）
+> **方案基线**：《智能诊断故障知识库系统·最终实施方案 v2.0》与《实施计划表 v2.0》（位于 `D:\知识库`）
+> 本仓库按方案第 9 章 **API 契约**实现（契约以 `apps/src/api/types.ts` 为准），按计划表 **I0~I8 迭代**推进
+> 当前阶段：I0 环境与契约冻结
 
 ---
 
 ## 1. 这是什么
 
-一个面向现场作业人员的"故障问答 → 现场验证 → 管理员判定 → 知识沉淀"闭环系统。
-本仓库是 **monorepo**，包含后端服务、双前端与共享包。
+面向商检测试场景的"故障知识库 + 智能诊断 + 反馈闭环"系统。
+本仓库是 **monorepo**：一个后端服务 + 一个前端工作台。
 
 ```
 fault-kb/
 ├─ services/
-│  └─ api/                  # FastAPI 后端（Python 3.13）
-├─ apps/
-│  ├─ worker/               # 工人端（Vue3 + Vant，移动优先）—— P0-8 落地
-│  └─ admin/                # 管理端（Vue3 + Element Plus，桌面优先）—— P0-8 落地
-├─ packages/                # 共享 TS 包（types / api-client）—— P0-8 落地
-├─ scripts/                 # PowerShell 脚本（门禁 / 启动 / 固化清单）
+│  └─ api/                  # FastAPI 后端（Python 3.12）
+├─ apps/                    # ★ 前端工作台（Vue3 + Element Plus）
+│  ├─ src/api/              # ★ API 契约的权威来源（types.ts / index.ts）
+│  ├─ src/views/            # 诊断 / 案例 / 审核 / 看板 / 导入 / 知识库 / 岗位标准 / 点检
+│  └─ dist/                 # 构建产物（不入库）
+├─ scripts/                 # PowerShell 脚本（门禁 / 依赖检查 / 固化清单）
 ├─ .github/workflows/ci.yml # GitHub Actions
 └─ deployment.lock.example  # 部署固化清单样例（"装完即冻结"的核对依据）
 ```
 
-> **为什么是 monorepo**：1 后端 + 1 前端的小团队，接口字段每天在变，openapi 类型生成、联调、CI 都要一条流水线；跨仓 PR 在早期只会增加摩擦。
+> **前端已对接生产需求，视为不可改动**：任何接口差异一律**改后端适配前端**，不改前端。
+> **为什么是 monorepo**：前后端接口字段每天在变，联调与 CI 走一条流水线，跨仓 PR 在早期只会增加摩擦。
 
 ---
 
@@ -31,15 +33,16 @@ fault-kb/
 
 | 工具 | 版本 | 说明 |
 |---|---|---|
-| **Git** | 最新 | 已装（`D:\Git\cmd\git.exe`），但**不在系统 PATH** —— 见下方"已知环境问题"第 1 条 |
-| **Python** | **3.12.x** | 已具备（独立安装的 3.12.8）。基线定为 3.12：wheel 覆盖更全，3.13 的坑留到二期再评估 |
+| **Git** | 最新 | 已装（`D:\Git\cmd`，已加入 PATH） |
+| **Python** | **3.12.x** | 已具备（独立安装的 3.12.8）。基线定为 3.12：wheel 覆盖更全 |
 | **Node.js** | 20 / 22 / 24 LTS | 已具备（v24.20.0） |
-| **pnpm** | **12.x** | 已具备（12.26.0）；根 `package.json` 的 `packageManager` 已对齐 |
-| PowerShell | 5.1 即可（脚本按 5.1 兼容编写） | pwsh 7 可选 |
+| **npm** | 随 Node 提供 | 前端用 **npm**（`apps/package-lock.json` 锁定）；**项目不依赖 pnpm** |
+| PowerShell | 5.1 即可（脚本按 5.1 兼容编写） | 改脚本必须存为 UTF-8 with BOM |
 
-**不需要**：Docker / Docker Desktop / WSL2 / Kubernetes。
+**不需要**：Docker / Docker Desktop / WSL2 / Kubernetes / Redis / OpenSearch。
 
-> 原因见设计文档 14.1-W：部署主线为 Windows 原生服务（Plan A），交付单元是「venv + dist + 启动脚本 + `deployment.lock`」，不是镜像；且 Docker Desktop 在企业规模超阈值时需付费订阅。**只有在决定走 Plan B（WSL2 + docker-ce）时才需要容器，且不是 Docker Desktop。**
+> 部署主线为 **Windows 原生服务**，交付单元是「venv + dist + 启动脚本 + `deployment.lock`」，不是镜像。
+> **MVP 只依赖 PostgreSQL**（向量 + 全文 + 业务同库）；MinIO / OpenSearch / Redis 均为**可选升级项**，见方案第 2.4 节「分级降级矩阵」。
 
 ---
 
@@ -102,10 +105,17 @@ cd D:\知识库\fault-kb
 
 | 入口 | 命令 | 覆盖 |
 |---|---|---|
-| 本地一键门禁 | `powershell -ExecutionPolicy Bypass -File scripts\check.ps1` | ruff check / ruff format --check / pytest |
-| 单独跑测试 | `services\api\.venv\Scripts\python.exe -m pytest` | 单测 |
+| 本地一键门禁 | `powershell -ExecutionPolicy Bypass -File scripts\check.ps1` | 后端 ruff + pytest；前端 build（含 `vue-tsc` 类型检查）+ vitest |
+| 后端测试 | `.\.venv\Scripts\python.exe -m pytest`（在 `services\api` 下） | 单测 |
+| 前端构建 | `npm --prefix apps run build` | `vue-tsc --noEmit && vite build` → `apps/dist/` |
+| 前端测试 | `npm --prefix apps run test` | `vitest run` |
+| **依赖连通性** | `powershell -ExecutionPolicy Bypass -File scripts\services-status.ps1` | 端口探活 + 网关与 API 一致性（I0 的 DoD） |
 | 生成固化清单 | `powershell -File scripts\gen-deployment-lock.ps1` | 环境版本快照 |
-| CI | `.github/workflows/ci.yml` | api 在 **ubuntu + windows** 双跑；web 在 apps 就绪后自动启用 |
+| CI | `.github/workflows/ci.yml` | api 在 **ubuntu + windows** 双跑；web 用 `npm --prefix apps` |
+
+> 前端**没有 lint 脚本**（只有 dev/build/test），所以门禁与 CI 都**不跑 lint**；类型检查由 `build` 里的 `vue-tsc --noEmit` 覆盖。
+
+**运行时依赖安装**（PostgreSQL + MinIO + Caddy + NSSM 服务化）见 [`docs/p0-2-runbook.md`](docs/p0-2-runbook.md)。
 
 **为什么要 windows 也跑一遍**：路径分隔符、文件编码、长路径、`\r\n` 这类问题只有 Windows 上才暴露，而部署目标正是 Windows。
 
@@ -114,32 +124,41 @@ cd D:\知识库\fault-kb
 ## 5. 分支策略（trunk-based）
 
 - `main` 常绿：**保护分支**，禁止直接 push，必须走 PR + 1 次通过检查。
-- **短命分支**：`feat/<task-id>-<slug>`（如 `feat/p0-1-repo-ci`）、`fix/<slug>`、`chore/<slug>`；生命周期 ≤ 3 天，避免长期分叉。
-- **提交信息**：`<type>(<scope>): <subject>`，type ∈ feat/fix/refactor/test/docs/chore/perf；scope 用任务号或模块（`api`/`rag`/`worker`/`admin`）。
-- **标签即版本**：每个阶段结束打 tag（`v0.1.0-p0`、`v0.2.0-p1`…）。因为系统"装完即冻结"，**tag + `deployment.lock` 就是交付身份**。
+- **短命分支**：`feat/<task-id>-<slug>`（如 `feat/I0-5-capabilities`）、`fix/<slug>`、`chore/<slug>`；生命周期 ≤ 3 天，避免长期分叉。
+- **提交信息**：`<type>(<scope>): <subject>`，type ∈ feat/fix/refactor/test/docs/chore/perf；scope 用**迭代任务号或模块**（`I0-5`、`api`、`kb`、`diagnose`、`web`）。
+- **标签即版本**：每个迭代结束打 tag（`v0.1.0-i1`、`v0.2.0-i2`…）。因为系统"装完即冻结"，**tag + `deployment.lock` 就是交付身份**。
 - **发布检查**：打 tag 前必须本地门禁绿 + CI 绿；tag 后生成 `deployment.lock` 并归档。
 
 ---
 
-## 6. P0-1 验收清单
+## 6. 当前验收清单（I0 环境与契约冻结）
 
-- [ ] 仓库可 `git init` 并推送到远端；`main` 已保护
-- [ ] `services/api` 可创建 venv、安装依赖（`pip install -e ".[dev]"` 成功）
-- [ ] `ruff check` 与 `ruff format --check` 通过
-- [ ] `pytest` 通过（当前 1 个健康检查用例）
-- [ ] `scripts/check.ps1` 一键跑通并返回 0
-- [ ] `GET /healthz` 返回 `{status, env, version, vision_fallback_mode}`
-- [ ] CI 三路绿：api(ubuntu)、api(windows)、prep
-- [ ] `deployment.lock.example` 已提供，`gen-deployment-lock.ps1` 可生成实清单
-- [ ] README 的分支策略与验收清单已对齐团队
+- [x] monorepo 结构就绪（`services/api` + `apps`），前端代码零改动
+- [x] 本地门禁 `scripts/check.ps1` 可跑通（后端 ruff+pytest、前端 build+test）
+- [x] CI 三路：prep / api(ubuntu) / api(windows)，web 自动启用
+- [x] `deployment.lock` 生成脚本可用
+- [x] 后端路由前缀已对齐前端：`/api/v1/*`
+- [ ] PostgreSQL 16 + **pgvector** + `pg_trgm`/`ltree` 装好（I0-1）
+- [ ] MinIO 三桶 `raw/thumb/export`（I0-2）
+- [ ] Caddy 反代 `/api/*` → 8000（I0-3）
+- [ ] `GET /api/v1/capabilities` 返回降级矩阵（I0-5）
+- [ ] OpenAPI 与 `apps/src/api/types.ts` 差异表（I0-6）
+- [ ] 全部服务 NSSM 注册 + 整机重启自启（I0-7）
 
-> 后续任务（本阶段不在此仓实现）：P0-2 运行时骨架、P0-6 DB schema、P0-8 双前端、P0-10 GPU 基准、P0-11 Windows 组件替换、P0-12 VLM 开关。
+> 后续迭代见《实施计划表 v2.0》I0~I8。
 
 ---
 
 ## 7. 约定
 
 - **配置不硬编码**：所有可变项走 `services/api/app/core/config.py`（pydantic-settings + `.env`），阈值 / 模型名 / 开关一律进配置。
-- **`vision.fallback.mode`**（设计 3.4(2)）默认 `off`：开发期 API 稳定可得，省 2.5GB 显存；生产由 `supports_vision` 探测结果决定。
-- **不提交**：`.venv/`、`node_modules/`、`.env`、`data/`、模型权重。
-- **提交**：`deployment.lock`（每次部署后更新）、`uv.lock` / `pnpm-lock.yaml`。
+- **`vision.fallback.mode`**（方案 3.4）默认 `off`：开发期 API 稳定可得，省 2.5GB 显存；生产由 `/capabilities` 探测结果决定。
+- **接口契约以 `apps/src/api/types.ts` 为准**：字段名、类型、可空性不一致时**改后端**。
+- **不提交**：`.venv/`、`node_modules/`、`apps/dist/`、`.env`、`data/`、模型权重。
+- **提交**：`deployment.lock`（每次部署后更新）、`apps/package-lock.json`、`uv.lock`（若用 uv）。
+
+---
+
+## 8. 文档
+
+仓库内文档见 [`docs/README.md`](docs/README.md)；**方案与计划的两份 v2.0 正式文档位于 `D:\知识库`**。

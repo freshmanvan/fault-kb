@@ -19,7 +19,7 @@ def create_app() -> FastAPI:
         docs_url="/docs" if settings.app_env != "prod" else None,
         redoc_url=None,
     )
-    app.include_router(api_router, prefix="/api")
+    app.include_router(api_router, prefix="/api/v1")
     return app
 
 

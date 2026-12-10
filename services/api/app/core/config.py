@@ -33,8 +33,16 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+psycopg://kb:kb@127.0.0.1:5432/kb"
     db_pool_size: int = 5
 
-    # --- 缓存 / 队列（Memurai 或 WSL2 内 Redis） ---
+    # --- 缓存 / 队列（Garnet 或 Memurai，Redis 协议） ---
     redis_url: str = "redis://127.0.0.1:6379/0"
+
+    # --- 对象存储（MinIO / S3 兼容，P0-2 落地） ---
+    s3_endpoint: str = "http://127.0.0.1:9000"
+    s3_access_key: str = Field(default="", repr=False)
+    s3_secret_key: str = Field(default="", repr=False)
+    s3_bucket_raw: str = "raw"
+    s3_bucket_thumb: str = "thumb"
+    s3_bucket_export: str = "export"
 
     # --- 本地推理服务（P0-10 落地；替代 TEI） ---
     embed_base_url: str = "http://127.0.0.1:8001"

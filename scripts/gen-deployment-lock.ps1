@@ -81,11 +81,26 @@ catch {
     Add-Line "node      = <not installed>"
 }
 try {
-    $pnpmVer = (& pnpm --version 2>&1) -join " "
-    Add-Line ("pnpm      = " + $pnpmVer)
+    $npmVer = (& npm --version 2>&1) -join " "
+    Add-Line ("npm       = " + $npmVer)
 }
 catch {
-    Add-Line "pnpm      = <not installed>"
+    Add-Line "npm       = <not installed>"
+}
+# 前端依赖版本（以 apps/package-lock.json 为准，这里只记关键包）
+$webPkg = Join-Path $RepoRoot "apps\package.json"
+if (Test-Path $webPkg) {
+    try {
+        $pkg = Get-Content $webPkg -Raw -Encoding UTF8 | ConvertFrom-Json
+        $deps = $pkg.dependencies
+        Add-Line ("vue       = " + $deps.vue)
+        Add-Line ("element+  = " + $deps.'element-plus')
+        Add-Line ("vite      = " + $pkg.devDependencies.vite)
+        Add-Line ("typescript= " + $pkg.devDependencies.typescript)
+    }
+    catch {
+        Add-Line "web       = <apps/package.json 解析失败>"
+    }
 }
 Add-Line ""
 
