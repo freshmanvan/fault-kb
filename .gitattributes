@@ -1,8 +1,9 @@
 # 统一行尾：仓库内一律 LF（Windows 开发机由 core.autocrlf 处理检出）
 * text=auto eol=lf
 
-# 脚本：PowerShell 允许 CRLF，其余保持 LF
-*.ps1           text eol=crlf
+# 行尾：全仓统一 LF（PowerShell 5.1 在 UTF-8 BOM + LF 下工作正常，已实测）
+*.ps1           text eol=lf
+*.psm1          text eol=lf
 *.bat           text eol=crlf
 *.cmd           text eol=crlf
 *.sh            text eol=lf
