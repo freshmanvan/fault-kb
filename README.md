@@ -142,6 +142,15 @@ $dbPwd = 'KbDev_2026_ChangeMe'             # 换成你的强密码（不要用 <
 
 > 常见错误：`'D:\...\psql.exe' -U postgres`（**漏了 `&`**）会报"表达式或语句中包含意外的标记 -U"；
 > 用 `<>` 包裹占位符也会报错（`<` 是 PowerShell 保留字符）。
+>
+> **中文乱码**：psql 在 Windows 上按 `client_encoding` 切换控制台代码页，默认跟随系统 GBK，
+> 与 `chcp 65001` 的 UTF-8 终端冲突。执行前加一行即可：
+>
+> ```powershell
+> $env:PGCLIENTENCODING = 'UTF8'      # 让 psql 输出 UTF-8
+> ```
+>
+> `db\init\*.sql` 的 `\echo` 已改为纯 ASCII，即使不设该变量也不会出现乱码。
 
 **为什么要 windows 也跑一遍**：路径分隔符、文件编码、长路径、`\r\n` 这类问题只有 Windows 上才暴露，而部署目标正是 Windows。
 

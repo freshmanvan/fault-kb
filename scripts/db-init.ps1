@@ -171,8 +171,21 @@ if ([string]::IsNullOrEmpty($AppPassword)) {
 }
 
 $oldPgPassword = $env:PGPASSWORD
+$oldClientEncoding = $env:PGCLIENTENCODING
+$oldConsoleEncoding = $null
 $failed = $false
 try {
+    # 让 psql 输出 UTF-8 并与控制台对齐，避免中文乱码
+    # （psql 在 Windows 上会按 client_encoding 切换控制台代码页，默认跟随系统 GBK）
+    $env:PGCLIENTENCODING = 'UTF8'
+    try {
+        $oldConsoleEncoding = [Console]::OutputEncoding
+        [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
+    }
+    catch {
+        # 某些宿主控制台不允许改，忽略即可，不影响 SQL 执行
+    }
+
     # ------------------------------------------------------------ 001
     Write-Step "001 建角色 $AppUser 与库 $AppDb"
     $env:PGPASSWORD = $superPlain
@@ -227,6 +240,15 @@ catch {
     Write-Host "        常见原因：超级用户密码错误 / 服务未启动 / pg_hba.conf 认证方式不符" -ForegroundColor DarkGray
 }
 finally {
+    if ($null -eq $oldClientEncoding) {
+        Remove-Item Env:\PGCLIENTENCODING -ErrorAction SilentlyContinue
+    }
+    else {
+        $env:PGCLIENTENCODING = $oldClientEncoding
+    }
+    if ($oldConsoleEncoding) {
+        try { [Console]::OutputEncoding = $oldConsoleEncoding } catch { }
+    }
     if ($null -eq $oldPgPassword) {
         Remove-Item Env:\PGPASSWORD -ErrorAction SilentlyContinue
     }

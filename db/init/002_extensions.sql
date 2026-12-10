@@ -29,11 +29,11 @@ GRANT USAGE, CREATE ON SCHEMA public TO kb;
 -- 输出结果
 -- -----------------------------------------------------------------------------
 \echo ''
-\echo '--- 已安装扩展 ---'
+\echo '--- installed extensions ---'
 SELECT extname, extversion FROM pg_extension ORDER BY extname;
 
-\echo '--- vector 自检（两向量余弦距离） ---'
+\echo '--- vector self-test (cosine distance) ---'
 SELECT '[1,2,3]'::vector <=> '[1,2,4]'::vector AS cosine_distance;
 
 \echo ''
-\echo '[OK] 002 完成：扩展就绪（重点确认 vector 出现在上表中）'
+\echo '[OK] 002 done: extensions ready (make sure vector is listed above)'

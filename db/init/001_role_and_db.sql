@@ -44,10 +44,10 @@ GRANT ALL PRIVILEGES ON DATABASE kb TO kb;
 -- 3) 输出结果
 -- -----------------------------------------------------------------------------
 \echo ''
-\echo '--- 角色 ---'
+\echo '--- roles ---'
 SELECT rolname, rolcanlogin, rolsuper FROM pg_roles WHERE rolname = 'kb';
-\echo '--- 数据库 ---'
+\echo '--- databases ---'
 SELECT datname, pg_encoding_to_char(encoding) AS encoding, datcollate, datctype, pg_get_userbyid(datdba) AS owner
 FROM pg_database WHERE datname = 'kb';
 \echo ''
-\echo '[OK] 001 完成：角色 kb 与数据库 kb 已就绪'
+\echo '[OK] 001 done: role kb and database kb are ready'
