@@ -125,7 +125,26 @@ cd D:\知识库\fault-kb
 
 - `main` 常绿：**保护分支**，禁止直接 push，必须走 PR + 1 次通过检查。
 - **短命分支**：`feat/<task-id>-<slug>`（如 `feat/I0-5-capabilities`）、`fix/<slug>`、`chore/<slug>`；生命周期 ≤ 3 天，避免长期分叉。
-- **提交信息**：`<type>(<scope>): <subject>`，type ∈ feat/fix/refactor/test/docs/chore/perf；scope 用**迭代任务号或模块**（`I0-5`、`api`、`kb`、`diagnose`、`web`）。
+- **提交信息**：`<type>(<scope>): <subject>`，type ∈ feat/fix/refactor/test/docs/chore/perf/style/build/ci；scope 用**迭代任务号或模块**（`I0-5`、`api`、`kb`、`diagnose`、`web`）。
+- **提交方式（推荐用脚本）**：Windows 终端有时会吞掉中文/引号，产生「空信息提交」。用脚本提交可根除：
+
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File scripts\commit.ps1 "feat(I0-5): 实现 /capabilities 能力探测" -All
+  powershell -File scripts\commit.ps1 "chore: 统一脚本行尾为 LF" -All -Push
+  ```
+
+  它先校验格式与空值，再把信息写入临时 UTF-8 文件并用 `git commit -F` 提交（不走 `-m`）。
+- **可选：提交钩子**（拦截空信息/不合规格式，**默认不启用**）
+
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File scripts\install-hooks.ps1
+
+  # 立刻验证：这条应被拒绝（输出 [commit-msg] ✗ ...）
+  git commit --allow-empty -m "随便写点什么"
+
+  # 若钩子在你的终端里跑不起来（导致所有提交失败），一条命令关掉：
+  git config --unset core.hooksPath
+  ```
 - **标签即版本**：每个迭代结束打 tag（`v0.1.0-i1`、`v0.2.0-i2`…）。因为系统"装完即冻结"，**tag + `deployment.lock` 就是交付身份**。
 - **发布检查**：打 tag 前必须本地门禁绿 + CI 绿；tag 后生成 `deployment.lock` 并归档。
 
