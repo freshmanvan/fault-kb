@@ -129,14 +129,19 @@ powershell -ExecutionPolicy Bypass -File scripts\db-init.ps1 -Tuning
 
 脚本会：自动探测 `psql`（注册表 → 常见路径 → PATH）→ 交互式输入 `postgres` 密码 → 生成 24 位强密码给角色 `kb` → 执行 `db\init\` 下的 SQL → 最后打印一行 `KB_DATABASE_URL` 供写入 `services\api\.env`。
 
-也可单独跑某个 SQL：
+也可单独跑某个 SQL（注意：**PowerShell 里执行带引号的路径必须用调用运算符 `&`**）：
 
 ```powershell
-$psql = 'D:\PostgreSQL\16\bin\psql.exe'
-& $psql -U postgres -d postgres -v kb_password='<强密码>' -f db\init\001_role_and_db.sql
-& $psql -U postgres -d kb       -f db\init\002_extensions.sql
-& $psql -U postgres -d kb       -f db\init\099_verify.sql
+$psql  = 'D:\PostgreSQL\16\bin\psql.exe'   # 按你的安装路径调整
+$dbPwd = 'KbDev_2026_ChangeMe'             # 换成你的强密码（不要用 <> 包裹）
+
+& $psql -U postgres -d postgres -v "kb_password=$dbPwd" -f db\init\001_role_and_db.sql
+& $psql -U postgres -d kb -f db\init\002_extensions.sql
+& $psql -U postgres -d kb -f db\init\099_verify.sql
 ```
+
+> 常见错误：`'D:\...\psql.exe' -U postgres`（**漏了 `&`**）会报"表达式或语句中包含意外的标记 -U"；
+> 用 `<>` 包裹占位符也会报错（`<` 是 PowerShell 保留字符）。
 
 **为什么要 windows 也跑一遍**：路径分隔符、文件编码、长路径、`\r\n` 这类问题只有 Windows 上才暴露，而部署目标正是 Windows。
 
