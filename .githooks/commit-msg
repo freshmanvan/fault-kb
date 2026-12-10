@@ -1,0 +1,40 @@
+#!/bin/sh
+# commit-msg 钩子：拦截空提交信息与不符合规范的格式
+# 启用方式（一次性）：powershell -ExecutionPolicy Bypass -File scripts\install-hooks.ps1
+#
+# 规范：<type>(<scope>): <subject>
+#   type  ∈ feat|fix|refactor|test|docs|chore|perf|style|build|ci
+#   scope 用迭代任务号或模块，如 I0-5 / api / kb / diagnose / web
+
+msgfile="$1"
+if [ -z "$msgfile" ] || [ ! -f "$msgfile" ]; then
+    echo "[commit-msg] 无法读取提交信息文件" >&2
+    exit 1
+fi
+
+first=$(sed -n '1p' "$msgfile" | tr -d '\r')
+
+# 1) 空信息 / 纯空白
+trimmed=$(printf '%s' "$first" | tr -d '[:space:]')
+if [ -z "$trimmed" ]; then
+    echo "" >&2
+    echo "[commit-msg] ✗ 提交信息为空" >&2
+    echo "[commit-msg]   正确格式：<type>(<scope>): <subject>" >&2
+    echo "[commit-msg]   例：feat(I0-5): 实现 /capabilities 能力探测" >&2
+    echo "[commit-msg]   交互式编辑器里被清空时，整条提交会被拒绝（这是预期行为）" >&2
+    echo "" >&2
+    exit 1
+fi
+
+# 2) 格式校验
+if ! printf '%s' "$first" | grep -Eq '^(feat|fix|refactor|test|docs|chore|perf|style|build|ci)(\([A-Za-z0-9_.-]+\))?: .+'; then
+    echo "" >&2
+    echo "[commit-msg] ✗ 提交信息不符合规范：$first" >&2
+    echo "[commit-msg]   要求：<type>(<scope>): <subject>" >&2
+    echo "[commit-msg]   type ∈ feat|fix|refactor|test|docs|chore|perf|style|build|ci" >&2
+    echo "[commit-msg]   例：chore(I0-1): 安装 PostgreSQL 16 与 pgvector" >&2
+    echo "" >&2
+    exit 1
+fi
+
+exit 0
