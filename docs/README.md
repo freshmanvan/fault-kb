@@ -1,7 +1,8 @@
 # 文档索引
 
-> 项目方案与计划的两份正式文档在仓库外 `D:\知识库`：
-> **《智能诊断故障知识库系统·最终实施方案 v2.0》**、**《实施计划表 v2.1》**——它们是需求与验收的唯一依据。
+> 需求与验收的唯一依据是**方案 v2.0** 与**实施计划表 v2.1**。权威副本在仓库外 `D:\知识库`，
+> 本仓库 `docs/baseline/` 下另存快照，便于在 git 历史里追溯"当期代码对应哪版需求"
+> （同步规则见 [baseline/README.md](baseline/README.md)）。
 
 ## 本仓库文档
 
@@ -14,6 +15,7 @@
 | [05-install-deploy.md](05-install-deploy.md) | 安装部署：软件与包清单、数据库初始化、`.env`、MinIO/Caddy/服务化、验收清单 |
 | [06-audit-checklist.md](06-audit-checklist.md) | 审计：动作登记表、事务语义、敏感操作清单、新增埋点四步 |
 | [api-contract-diff.md](api-contract-diff.md) | **自动生成**：OpenAPI ↔ 前端 TS 逐字段差异报告 |
+| [baseline/](baseline/) | **需求基线快照**：方案 v2.0、实施计划表 v2.1（权威副本在 `D:\知识库`） |
 
 ## 当前阶段
 
