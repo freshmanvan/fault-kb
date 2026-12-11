@@ -11,8 +11,8 @@
       scheduled    零下载兜底。用 Windows 计划任务，开机触发、以 SYSTEM 运行、不依赖登录。
                   缺点：没有服务恢复策略，管理面板里不如服务直观。
 
-    PostgreSQL 已经是系统服务（安装包自带 postgresql-x64-16），本脚本只做检查+设为自动，
-    不重复注册。
+    PostgreSQL 已经是系统服务（安装包自带 postgresql-x64-16），本脚本只用 Set-Service
+    把启动类型设为自动 —— 它不归 NSSM 管，`nssm set` 会报 "is not a valid NSSM service"。
 
 .PARAMETER Backend
     nssm | scheduled | auto（默认 auto：有 nssm 用 nssm，否则 scheduled）
@@ -20,9 +20,12 @@
 .PARAMETER Action
     install（默认）| uninstall | status | dryrun
 
+.PARAMETER Force
+    服务已存在时先 stop + remove 再重建（否则只做配置刷新）。
+
 .EXAMPLE
     powershell -File scripts\services-install.ps1 -Action dryrun
-    powershell -File scripts\services-install.ps1 -Backend nssm -Action install      # 需管理员
+    powershell -File scripts\services-install.ps1 -Action install -Start      # 需管理员
     powershell -File scripts\services-install.ps1 -Action status
 #>
 [CmdletBinding()]
@@ -32,6 +35,9 @@ param(
 
     [ValidateSet('install', 'uninstall', 'status', 'dryrun')]
     [string]$Action = 'install',
+
+    [switch]$Force,
+    [switch]$Start,
 
     [string]$RepoRoot = '',
     [string]$SvcRoot = 'D:\kb-svc',
@@ -48,16 +54,39 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+$script:Problems = @()
 
 if (-not $RepoRoot) { $RepoRoot = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path) }
 if (-not $PythonExe) { $PythonExe = Join-Path $RepoRoot '.venv\Scripts\python.exe' }
 if (-not $NssmExe) { $NssmExe = Join-Path $SvcRoot 'nssm\nssm.exe' }
 if (-not $CaddyExe) { $CaddyExe = Join-Path $SvcRoot 'caddy\caddy.exe' }
 
+$LogRoot = Join-Path $DataRoot 'logs'
+$EnvFile = Join-Path $RepoRoot 'services\api\.env'
+$StaticRoot = Join-Path $RepoRoot 'apps\dist'
+
 function Write-Step($m) { Write-Host "==> $m" -ForegroundColor Cyan }
 function Write-Ok($m) { Write-Host "[OK] $m" -ForegroundColor Green }
-function Write-Warn2($m) { Write-Host "[WARN] $m" -ForegroundColor Yellow }
-function Write-Dry($m) { Write-Host "  [dryrun] $m" -ForegroundColor DarkGray }
+function Write-Warn2($m) { Write-Host "[WARN] $m" -ForegroundColor Yellow; $script:Problems += $m }
+function Write-Err($m) { Write-Host "[FAIL] $m" -ForegroundColor Red; $script:Problems += $m }
+
+# ---------- 读 .env（MinIO 凭据与 .env 保持单一来源，避免两处密码不一致） ----------
+function Get-EnvValue([string]$Path, [string]$Key) {
+    if (-not (Test-Path $Path)) { return '' }
+    foreach ($line in Get-Content -Path $Path -Encoding UTF8) {
+        $trimmed = $line.Trim()
+        if (-not $trimmed -or $trimmed.StartsWith('#') -or -not $trimmed.Contains('=')) { continue }
+        # 注意：String.Partition 是 .NET Core / PS7 才有，PS5.1 只能用 IndexOf + Substring
+        $idx = $trimmed.IndexOf('=')
+        $name = $trimmed.Substring(0, $idx).Trim()
+        $value = $trimmed.Substring($idx + 1).Trim()
+        if ($name -eq $Key) { return $value }
+    }
+    return ''
+}
+
+$minioUser = Get-EnvValue $EnvFile 'KB_S3_ACCESS_KEY'
+$minioPass = Get-EnvValue $EnvFile 'KB_S3_SECRET_KEY'
 
 $apiArgs = "-m uvicorn app.main:app --host 127.0.0.1 --port $ApiPort --app-dir `"$RepoRoot\services\api`""
 $minioArgs = "server `"$MinioData`" --address `":$MinioPort`" --console-address `":$MinioConsolePort`""
@@ -67,39 +96,50 @@ $services = @(
     [pscustomobject]@{
         Name = 'kb-api'; Exe = $PythonExe; Args = $apiArgs; Dir = $RepoRoot
         Desc = 'Fault-KB API (uvicorn)'; Deps = @('postgresql-x64-16')
-        Env = @{ KB_APP_ENV = 'prod'; KB_SERVE_STATIC = 'false' }
+        # 不硬编码 KB_APP_ENV：环境变量会覆盖 .env，dev 机器上设成 prod 会把占位接口关掉
+        Env = @{}
     }
     [pscustomobject]@{
-        Name = 'kb-minio'; Exe = $MinioExe; Args = $minioArgs; Dir = Split-Path -Parent $MinioExe
+        Name = 'kb-minio'; Exe = $MinioExe; Args = $minioArgs; Dir = (Split-Path -Parent $MinioExe)
         Desc = 'Fault-KB MinIO object storage'; Deps = @()
-        Env = @{}   # 账号密码由 KB_S3_*/.env 决定，服务这里不再重复；若用环境变量注入见 README
+        # 服务不继承 shell 环境变量，凭据必须显式注入，且与 .env 的 KB_S3_* 一致
+        Env = @{ MINIO_ROOT_USER = $minioUser; MINIO_ROOT_PASSWORD = $minioPass }
     }
     [pscustomobject]@{
         Name = 'kb-caddy'; Exe = $CaddyExe; Args = $caddyArgs; Dir = $RepoRoot
         Desc = 'Fault-KB Caddy reverse proxy'; Deps = @('kb-api')
-        Env = @{ KB_STATIC_ROOT = "$RepoRoot\apps\dist" }
+        Env = @{ KB_STATIC_ROOT = $StaticRoot }
     }
 )
 
 function Resolve-Backend {
-    $effective = $Backend
+    $backend = $Backend
     if ($Backend -eq 'auto') {
-        $effective = if (Test-Path $NssmExe) { 'nssm' } else { 'scheduled' }
+        $backend = if (Test-Path $NssmExe) { 'nssm' } else { 'scheduled' }
     }
-    return $effective
+    return $backend
 }
 
 function Show-Plan($effective) {
     Write-Step "后端选择：$effective"
-    Write-Host "  PostgreSQL：已由安装包注册为 postgresql-x64-16（本脚本只设为自动启动）"
+    Write-Host '  PostgreSQL：原生服务 postgresql-x64-16（本脚本只用 Set-Service 设为自动，不走 NSSM）'
     foreach ($s in $services) {
-        $exists = Test-Path $s.Exe
-        $flag = if ($exists) { 'OK  ' } else { 'MISS' }
-        Write-Host ("  [{0}] {1,-9} {2}" -f $flag, $s.Name, $s.Exe)
-        Write-Host ("           args: {0}" -f $s.Args)
+        $exeOk = Test-Path $s.Exe
+        $svc = Get-Service -Name $s.Name -ErrorAction SilentlyContinue
+        $state = if ($svc) { "已存在/$($svc.Status)" } else { '未注册' }
+        $flag = if ($exeOk) { 'OK  ' } else { 'MISS' }
+        Write-Host ("  [{0}] {1,-9} {2}  ({3})" -f $flag, $s.Name, $s.Exe, $state)
+    }
+    Write-Host ("  日志目录：{0}" -f $LogRoot)
+    if (-not (Test-Path $StaticRoot)) {
+        Write-Host ("  [WARN] 前端产物不存在：{0}（Caddy 会 404，先 npm --prefix apps run build）" -f $StaticRoot) -ForegroundColor Yellow
+    }
+    if (-not $minioUser -or -not $minioPass) {
+        Write-Host '  [WARN] .env 里 KB_S3_ACCESS_KEY/SECRET_KEY 为空，MinIO 服务将用默认 minioadmin 起（与应用不匹配）' -ForegroundColor Yellow
+    } else {
+        Write-Host ("  MinIO 凭据来源：{0}（用户 {1}）" -f $EnvFile, $minioUser)
     }
     Write-Host ''
-    Write-Host '  若显示 MISS：先补齐对应程序（nssm / caddy / minio / .venv）再 install。' -ForegroundColor Yellow
 }
 
 function Test-Admin {
@@ -108,67 +148,111 @@ function Test-Admin {
     return $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 }
 
-function Invoke-Nssm($effective) {
-    foreach ($s in $services) {
-        Write-Step "$($s.Name)（nssm）"
-        if (-not (Test-Path $s.Exe)) { Write-Warn2 "跳过：缺 $($s.Exe)"; continue }
-        & $NssmExe install $s.Name $s.Exe $s.Args
-        & $NssmExe set $s.Name AppDirectory $s.Dir
-        & $NssmExe set $s.Name DisplayName $s.Desc
-        & $NssmExe set $s.Name Start SERVICE_AUTO_START
-        & $NssmExe set $s.Name AppStdout (Join-Path $DataRoot "logs\$($s.Name).out.log")
-        & $NssmExe set $s.Name AppStderr (Join-Path $DataRoot "logs\$($s.Name).err.log")
-        & $NssmExe set $s.Name AppRotateFiles 1
-        & $NssmExe set $s.Name AppRotateOnline 1
-        & $NssmExe set $s.Name AppRotateBytes 10485760
-        & $NssmExe set $s.Name AppExit Default Restart
-        & $NssmExe set $s.Name AppRestartDelay 5000
-        foreach ($dep in $s.Deps) { & $NssmExe set $s.Name DependOnService $dep | Out-Null }
-        if ($s.Env.Count -gt 0) {
-            $pairs = @()
-            foreach ($k in $s.Env.Keys) { $pairs += "$k=$($s.Env[$k])" }
-            & $NssmExe set $s.Name AppEnvironmentExtra @pairs
+function Initialize-Dirs {
+    foreach ($dir in @($DataRoot, $LogRoot)) {
+        if (-not (Test-Path $dir)) {
+            New-Item -ItemType Directory -Path $dir -Force | Out-Null
+            Write-Ok "已创建目录 $dir"
         }
-        Write-Ok "已注册 $($s.Name)"
     }
-    & $NssmExe set postgresql-x64-16 Start SERVICE_AUTO_START 2>$null | Out-Null
-    Write-Step 'PostgreSQL 启动类型'
-    Get-Service postgresql-x64-16 | ForEach-Object { Write-Ok "$($_.Name) = $($_.StartType) / $($_.Status)" }
 }
 
-function Invoke-Scheduled($effective) {
-    Write-Warn2 '使用计划任务后端：开机触发、以 SYSTEM 运行（无服务恢复策略）'
-    $actions = @{
-        'kb-api'   = @{ Exe = $PythonExe; Args = $apiArgs; Dir = $RepoRoot; Deps = 'postgresql-x64-16' }
-        'kb-minio' = @{ Exe = $MinioExe; Args = $minioArgs; Dir = (Split-Path -Parent $MinioExe); Deps = '' }
-        'kb-caddy' = @{ Exe = $CaddyExe; Args = $caddyArgs; Dir = $RepoRoot; Deps = '' }
+function Invoke-Nssm($s) {
+    Write-Step "$($s.Name)（nssm）"
+    if (-not (Test-Path $s.Exe)) { Write-Warn2 "跳过 $($s.Name)：缺 $($s.Exe)"; return }
+
+    $svc = Get-Service -Name $s.Name -ErrorAction SilentlyContinue
+    if ($svc -and $Force) {
+        & $NssmExe stop $s.Name confirm | Out-Null
+        & $NssmExe remove $s.Name confirm | Out-Null
+        Write-Ok "已移除旧服务 $($s.Name)（-Force）"
+        $svc = $null
     }
-    foreach ($name in $actions.Keys) {
-        $cfg = $actions[$name]
-        if (-not (Test-Path $cfg.Exe)) { Write-Warn2 "跳过 $name：缺 $($cfg.Exe)"; continue }
-        $action = New-ScheduledTaskAction -Execute $cfg.Exe -Argument $cfg.Args -WorkingDirectory $cfg.Dir
+
+    if ($svc) {
+        # 幂等：已在册就只刷新程序与参数，避免 "CreateService(): 指定的服务已存在"
+        & $NssmExe stop $s.Name confirm | Out-Null
+        & $NssmExe set $s.Name Application $s.Exe | Out-Null
+        & $NssmExe set $s.Name AppParameters $s.Args | Out-Null
+        Write-Ok "$($s.Name) 已存在，刷新程序与参数"
+    } else {
+        & $NssmExe install $s.Name $s.Exe $s.Args | Out-Null
+        if ($LASTEXITCODE -ne 0) {
+            Write-Err "nssm install $($s.Name) 失败（exit=$LASTEXITCODE），请检查 nssm.exe 与权限"
+            return
+        }
+        Write-Ok "已创建服务 $($s.Name)"
+    }
+
+    & $NssmExe set $s.Name AppDirectory $s.Dir | Out-Null
+    & $NssmExe set $s.Name DisplayName $s.Desc | Out-Null
+    & $NssmExe set $s.Name Start SERVICE_AUTO_START | Out-Null
+    & $NssmExe set $s.Name AppStdout (Join-Path $LogRoot "$($s.Name).out.log") | Out-Null
+    & $NssmExe set $s.Name AppStderr (Join-Path $LogRoot "$($s.Name).err.log") | Out-Null
+    & $NssmExe set $s.Name AppRotateFiles 1 | Out-Null
+    & $NssmExe set $s.Name AppRotateOnline 1 | Out-Null
+    & $NssmExe set $s.Name AppRotateBytes 10485760 | Out-Null
+    & $NssmExe set $s.Name AppRestartDelay 5000 | Out-Null
+    # AppExit 默认行为就是"非零退出即重启"，显式设置只会触发 nssm 的 "reset to default" 噪音，故不设
+    if ($s.Deps.Count -gt 0) {
+        & $NssmExe set $s.Name DependOnService @($s.Deps) | Out-Null
+    }
+    $pairs = @()
+    foreach ($k in $s.Env.Keys) {
+        if ($s.Env[$k]) { $pairs += "$k=$($s.Env[$k])" }
+    }
+    if ($pairs.Count -gt 0) {
+        & $NssmExe set $s.Name AppEnvironmentExtra @pairs | Out-Null
+        Write-Ok "$($s.Name) 环境变量：$($pairs -join ' , ')"
+    }
+}
+
+function Invoke-NssmAll {
+    Initialize-Dirs
+    foreach ($s in $services) { Invoke-Nssm $s }
+
+    Write-Step 'PostgreSQL 启动类型'
+    $pg = Get-Service -Name 'postgresql-x64-16' -ErrorAction SilentlyContinue
+    if ($pg) {
+        if ($pg.StartType -ne 'Automatic') { Set-Service -Name $pg.Name -StartupType Automatic }
+        $pg.Refresh()
+        Write-Ok "$($pg.Name) = $($pg.StartType) / $($pg.Status)"
+    } else {
+        Write-Warn2 '未找到 postgresql-x64-16 服务，确认 PostgreSQL 是否已安装为服务'
+    }
+}
+
+function Invoke-Scheduled {
+    Initialize-Dirs
+    Write-Warn2 '使用计划任务后端：开机触发、以 SYSTEM 运行（无服务恢复策略）'
+    if (-not $minioUser -or -not $minioPass) {
+        Write-Warn2 '计划的 MinIO 缺少凭据，先设置系统环境变量再注册'
+    } else {
+        [Environment]::SetEnvironmentVariable('MINIO_ROOT_USER', $minioUser, 'Machine')
+        [Environment]::SetEnvironmentVariable('MINIO_ROOT_PASSWORD', $minioPass, 'Machine')
+        Write-Ok '已写入系统环境变量 MINIO_ROOT_USER / MINIO_ROOT_PASSWORD（取自 .env）'
+    }
+    foreach ($s in $services) {
+        if (-not (Test-Path $s.Exe)) { Write-Warn2 "跳过 $($s.Name)：缺 $($s.Exe)"; continue }
+        $action = New-ScheduledTaskAction -Execute $s.Exe -Argument $s.Args -WorkingDirectory $s.Dir
         $trigger = New-ScheduledTaskTrigger -AtStartup
         $principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
         $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
             -StartWhenAvailable -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) `
             -MultipleInstances IgnoreNew
-        Register-ScheduledTask -TaskName $name -Action $action -Trigger $trigger -Principal $principal `
-            -Settings $settings -Description "Fault-KB $name" -Force | Out-Null
-        Write-Ok "已注册计划任务 $name"
+        Register-ScheduledTask -TaskName $s.Name -Action $action -Trigger $trigger -Principal $principal `
+            -Settings $settings -Description $s.Desc -Force | Out-Null
+        Write-Ok "已注册计划任务 $($s.Name)"
     }
     Write-Host ''
-    Write-Warn2 '计划任务不继承 shell 环境变量：MinIO 账号密码必须写进“系统环境变量”，否则重启后起不来。'
-    Write-Host '  以管理员身份执行（把 <密码> 换掉）：' -ForegroundColor Yellow
-    Write-Host '  [Environment]::SetEnvironmentVariable("MINIO_ROOT_USER","admin","Machine")'
-    Write-Host '  [Environment]::SetEnvironmentVariable("MINIO_ROOT_PASSWORD","<密码>","Machine")'
+    Write-Warn2 '计划任务不继承 shell 环境变量：Caddy 的 KB_STATIC_ROOT 用默认值（脚本里写死 apps\dist）'
     Write-Host '  API 侧配置来自 services\api\.env，不需要系统环境变量。'
 }
 
 function Invoke-Uninstall {
-    $effective = Resolve-Backend
     foreach ($s in $services) {
         if (Get-Service -Name $s.Name -ErrorAction SilentlyContinue) {
-            if (Test-Path $NssmExe) { & $NssmExe stop $s.Name confirm; & $NssmExe remove $s.Name confirm }
+            if (Test-Path $NssmExe) { & $NssmExe stop $s.Name confirm | Out-Null; & $NssmExe remove $s.Name confirm | Out-Null }
             else { Stop-Service $s.Name -Force -ErrorAction SilentlyContinue; sc.exe delete $s.Name | Out-Null }
             Write-Ok "已移除服务 $($s.Name)"
         }
@@ -195,30 +279,76 @@ function Invoke-Status {
             Write-Warn2 "$($s.Name) 未注册"
         }
     }
-    Write-Step '端口连通性'
+    Write-Step '端口连通性（本机回环）'
     foreach ($port in @($ApiPort, $MinioPort, $CaddyPort)) {
-        $conn = Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue
-        if ($conn) { Write-Ok "port $port LISTENING" } else { Write-Warn2 "port $port 未监听" }
+        try {
+            $tcp = New-Object Net.Sockets.TcpClient
+            $ok = $tcp.ConnectAsync('127.0.0.1', $port).Wait(800)
+            $tcp.Close()
+            if ($ok) { Write-Ok "port $port LISTENING" } else { Write-Warn2 "port $port 未监听" }
+        } catch {
+            Write-Warn2 "port $port 未监听"
+        }
+    }
+    Write-Step 'HTTP 健康检查'
+    foreach ($url in @("http://127.0.0.1:$ApiPort/api/v1/healthz", "http://127.0.0.1:$CaddyPort/api/v1/healthz")) {
+        try {
+            $resp = Invoke-WebRequest $url -UseBasicParsing -TimeoutSec 5
+            Write-Ok "$url → $($resp.StatusCode)"
+        } catch {
+            Write-Warn2 "$url 不可达"
+        }
+    }
+    if (Test-Path $LogRoot) {
+        Write-Step "错误日志尾部（$LogRoot）"
+        Get-ChildItem $LogRoot -Filter '*.err.log' -ErrorAction SilentlyContinue |
+            Where-Object { $_.Length -gt 0 } |
+            ForEach-Object {
+                Write-Host "  --- $($_.Name) ---" -ForegroundColor DarkGray
+                Get-Content $_.FullName -Tail 6 | ForEach-Object { Write-Host "  $_" -ForegroundColor DarkGray }
+            }
     }
 }
 
-$effective = Resolve-Backend
-switch ($Action) {
-    'dryrun' { Show-Plan $effective }
-    'status' { Invoke-Status }
-    'uninstall' {
-        if (-not (Test-Admin)) { throw '卸载服务需要管理员权限：请在“以管理员身份运行”的 PowerShell 里执行' }
-        Invoke-Uninstall
-    }
-    'install' {
-        Show-Plan $effective
-        if (-not (Test-Admin)) {
-            Write-Warn2 '注册服务需要管理员权限。请用“以管理员身份运行”的 PowerShell 重跑本脚本。'
-            Write-Host '  或者先看一遍将要执行的命令：-Action dryrun' -ForegroundColor Yellow
-            exit 3
+function Invoke-StartAll {
+    Write-Step '启动服务'
+    foreach ($name in @('kb-minio', 'kb-api', 'kb-caddy')) {
+        if (-not (Get-Service -Name $name -ErrorAction SilentlyContinue)) { continue }
+        try {
+            Start-Service -Name $name -ErrorAction Stop
+            Write-Ok "已启动 $name"
+        } catch {
+            Write-Warn2 "启动 $name 失败：$($_.Exception.Message)"
         }
-        if ($effective -eq 'nssm') { Invoke-Nssm $effective } else { Invoke-Scheduled $effective }
-        Write-Host ''
-        Write-Host '下一步：重启整机，然后 -Action status 验证四个组件都自动起来。' -ForegroundColor Yellow
     }
+    Start-Sleep -Seconds 3
+    Invoke-Status
 }
+
+$effective = Resolve-Backend
+if ($Action -eq 'dryrun') { Show-Plan $effective; exit 0 }
+if ($Action -eq 'status') { Invoke-Status; exit 0 }
+if ($Action -eq 'uninstall') {
+    if (-not (Test-Admin)) { Write-Err '卸载服务需要管理员权限：请用“以管理员身份运行”的 PowerShell'; exit 3 }
+    Invoke-Uninstall
+    exit 0
+}
+
+Show-Plan $effective
+if (-not (Test-Admin)) {
+    Write-Err '注册服务需要管理员权限。请用“以管理员身份运行”的 PowerShell 重跑本脚本。'
+    Write-Host '  先看一遍将要执行的命令：-Action dryrun' -ForegroundColor Yellow
+    exit 3
+}
+
+if ($effective -eq 'nssm') { Invoke-NssmAll } else { Invoke-Scheduled }
+if ($Start) { Invoke-StartAll }
+
+Write-Host ''
+if ($script:Problems.Count -gt 0) {
+    Write-Host "完成，但有 $($script:Problems.Count) 条告警需要处理：" -ForegroundColor Yellow
+    $script:Problems | ForEach-Object { Write-Host "  - $_" -ForegroundColor Yellow }
+} else {
+    Write-Ok '全部完成'
+}
+Write-Host '下一步：重启整机，然后 -Action status 验证四个组件都自动起来。' -ForegroundColor Yellow
