@@ -226,21 +226,39 @@ Invoke-WebRequest http://127.0.0.1:8000/api/v1/healthz -UseBasicParsing
 > # → http://127.0.0.1:8000/ 是前端，/api/v1/healthz 是接口，/diagnosis/xxx 深链不 404
 > ```
 
-### 3.4 注册为 Windows 服务（NSSM）
+### 3.4 注册为 Windows 服务 / 开机自启
+
+PostgreSQL 安装包已自带服务 `postgresql-x64-16`（Automatic），只需 API / MinIO / Caddy 三个。
+两种后端二选一，脚本一次搞定：
 
 ```powershell
-# 以管理员 PowerShell 执行
-D:\kb-svc\nssm\nssm.exe install kb-postgres "D:\PostgreSQL\16\bin\pg_ctl.exe" "runservice -N kb-postgres -D D:\PostgreSQL\16\data -w"
-D:\kb-svc\nssm\nssm.exe install kb-api      "D:\知识库\fault-kb\.venv\Scripts\python.exe" "-m uvicorn app.main:app --host 127.0.0.1 --port 8000 --app-dir D:\知识库\fault-kb\services\api"
-D:\kb-svc\nssm\nssm.exe install kb-caddy    "D:\kb-svc\caddy\caddy.exe" "run --config D:\kb-svc\caddy\Caddyfile"
-D:\kb-svc\nssm\nssm.exe install kb-minio    "D:\kb-svc\minio\minio.exe" "server D:\kb-data\minio --address :9000 --console-address :9001"
+# 先看计划（不修改系统，任何权限都能跑）
+powershell -File scripts\services-install.ps1 -Action dryrun
 
-foreach ($s in 'kb-postgres','kb-api','kb-caddy','kb-minio') {
-  D:\kb-svc\nssm\nssm.exe set $s Start SERVICE_AUTO_START
-  D:\kb-svc\nssm\nssm.exe set $s AppDirectory "D:\知识库\fault-kb"
-}
-# MinIO 的账号密码用环境变量注入，不要写在命令行（会进进程列表）
-D:\kb-svc\nssm\nssm.exe set kb-minio AppEnvironmentExtra "MINIO_ROOT_USER=kbadmin" "MINIO_ROOT_PASSWORD=<强密码>"
+# 方式 A（推荐）：NSSM —— 有崩溃重启 + 日志滚动
+#   下载 https://nssm.cc/download 解压出 nssm.exe（单文件）放 D:\kb-svc\nssm\nssm.exe
+powershell -File scripts\services-install.ps1 -Backend nssm -Action install   # 需管理员
+
+# 方式 B（零下载兜底）：计划任务 —— 开机以 SYSTEM 运行
+powershell -File scripts\services-install.ps1 -Backend scheduled -Action install  # 需管理员
+
+# 验证 / 卸载
+powershell -File scripts\services-install.ps1 -Action status
+powershell -File scripts\services-install.ps1 -Action uninstall
+```
+
+> 计划任务后端**不继承 shell 环境变量**，MinIO 的账号密码要写进系统环境变量：
+> `[Environment]::SetEnvironmentVariable("MINIO_ROOT_USER","admin","Machine")`（密码同理）。
+> NSSM 后端由脚本用 `AppEnvironmentExtra` 注入，无需系统环境变量。
+
+脚本做的事（等价于手敲 NSSM 命令，出问题可对照）：
+
+```powershell
+D:\kb-svc\nssm\nssm.exe install kb-api  "D:\知识库\fault-kb\.venv\Scripts\python.exe" "-m uvicorn app.main:app --host 127.0.0.1 --port 8000 --app-dir D:\知识库\fault-kb\services\api"
+D:\kb-svc\nssm\nssm.exe set kb-api AppDirectory "D:\知识库\fault-kb"
+D:\kb-svc\nssm\nssm.exe set kb-api Start SERVICE_AUTO_START
+D:\kb-svc\nssm\nssm.exe set kb-api DependOnService postgresql-x64-16
+# kb-minio / kb-caddy 同理；Caddy 依赖 kb-api（反代目标先起）
 ```
 
 ### 3.5 生产环境必做的四件事

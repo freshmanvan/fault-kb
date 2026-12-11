@@ -39,6 +39,7 @@ powershell -ExecutionPolicy Bypass -File scripts\check.ps1
 | `storage-smoke.py` | 存储冒烟：写→读回→预签名直连下载→删除 | `--mode LOCAL` 可切成本地存储 |
 | `capabilities.py` | 打印当前能力矩阵（看 `storage_mode` 是否降级） | — |
 | `caddy.ps1` | Caddy 检查/校验/启停（反代 8080 → API 8000） | `-Action check\|validate\|start\|stop\|status` |
+| `services-install.ps1` | 注册开机自启（NSSM 或计划任务） | `-Action dryrun\|install\|status\|uninstall` |
 | `services-status.ps1` | 依赖连通性检查（PG / API / 可选件） | — |
 | `gen-deployment-lock.ps1` | 生成 `deployment.lock` 环境固化清单 | `-OutFile xxx` |
 | `commit.ps1` | 安全提交（避免终端吞掉中文/引号） | `"feat(I2-1): ..." -All -Push` |
