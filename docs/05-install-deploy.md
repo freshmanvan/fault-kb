@@ -215,6 +215,17 @@ Invoke-WebRequest http://127.0.0.1:8000/api/v1/healthz -UseBasicParsing
 生产换 HTTPS 时只改 `deploy\Caddyfile` 末尾注释那段（域名 + `tls <证书> <私钥>` 或 `tls internal`），
 其余 handle 块不动。
 
+> **也可以完全不装 Caddy**：`KB_SERVE_STATIC=true` 时 API 进程会顺带托管 `apps/dist`，
+> 8000 一个端口就同时是页面和接口（同源，无 CORS）。代价是没有 HTTPS/压缩/多站点，
+> 内网单机足够用。两种方式二选一，别同时开：
+>
+> ```powershell
+> npm --prefix apps run build                      # 先产出 apps\dist
+> # .env: KB_SERVE_STATIC=true
+> .\.venv\Scripts\python.exe -m uvicorn app.main:app --port 8000 --app-dir services\api
+> # → http://127.0.0.1:8000/ 是前端，/api/v1/healthz 是接口，/diagnosis/xxx 深链不 404
+> ```
+
 ### 3.4 注册为 Windows 服务（NSSM）
 
 ```powershell

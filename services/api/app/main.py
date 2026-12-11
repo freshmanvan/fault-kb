@@ -7,14 +7,16 @@
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 
 from fastapi import FastAPI
 
 from app.api import api_router
 from app.api.routes import scaffold
-from app.core.config import settings
+from app.core.config import SERVICE_DIR, settings
 from app.core.errors import register_exception_handlers
 from app.core.middleware import RequestContextMiddleware
+from app.core.static_site import mount_static
 
 logger = logging.getLogger(__name__)
 
@@ -44,6 +46,16 @@ def create_app() -> FastAPI:
     # 生产环境不挂载：这些路径保持 404，直到对应迭代真正实现（见 scaffold.py 说明）。
     if settings.app_env != "prod":
         app.include_router(scaffold.router, prefix="/api/v1")
+
+    # 单机同源部署：API 进程顺带托管前端产物（KB_SERVE_STATIC=true 时生效）
+    if settings.serve_static:
+        root = Path(settings.static_root)
+        if not root.is_absolute():
+            root = (SERVICE_DIR / ".." / ".." / root).resolve()
+        if mount_static(app, root):
+            logger.info("已托管前端静态资源：%s", root)
+        else:
+            logger.warning("KB_SERVE_STATIC=true 但前端产物不存在：%s", root)
 
     return app
 

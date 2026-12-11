@@ -47,6 +47,12 @@ class Settings(BaseSettings):
     internet_enabled: bool = False
     local_storage_dir: str = "data/objects"
 
+    # 单机同源部署：由 API 进程直接托管前端产物（`apps/dist`），
+    # 这样 8000 一个端口就能同时提供页面与接口，不装 Caddy 也能跑；
+    # 需要 HTTPS / 压缩 / 多站点时再上 Caddy（deploy/Caddyfile）。
+    serve_static: bool = False
+    static_root: str = "../apps/dist"
+
     # 能力探测（方案 2.4）：轻量 TCP 探测 + TTL 缓存，避免每次请求都探
     capability_cache_ttl_seconds: float = 30.0
     probe_timeout_seconds: float = 0.4
