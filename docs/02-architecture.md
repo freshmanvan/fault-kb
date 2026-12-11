@@ -286,7 +286,7 @@ flowchart LR
 | I1-5 | 审计封装（双事务语义）+ append-only 触发器 | ✅ |
 | — | 只读列表占位（仅非生产） | ✅ 临时 |
 | I0-2 | MinIO 三桶 + 存储抽象（LOCAL/MINIO，零依赖 SigV4） | ✅ |
-| I0-3 | Caddy 反代 + 静态托管（配置与脚本就绪，待装 caddy.exe） | 🟡 半成品 |
-| I0-7 | NSSM 服务注册 | ⬜ 部署时做 |
+| I0-3 | Caddy 反代 + 静态托管（8080 → 8000 + apps/dist） | ✅ |
+| I0-7 | NSSM 服务注册（kb-api / kb-minio / kb-caddy） | ✅ 待重启验证 |
 | I2 | Word 导入 → 切片 → 检索 | ⬜ **下一步** |
 | I3~I7 | 案例 / 诊断三方案 / 闭环 / 统计 / 点检 | ⬜ |

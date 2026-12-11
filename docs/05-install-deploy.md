@@ -237,10 +237,15 @@ powershell -File scripts\services-install.ps1 -Action dryrun
 
 # 方式 A（推荐）：NSSM —— 有崩溃重启 + 日志滚动
 #   下载 https://nssm.cc/download 解压出 nssm.exe（单文件）放 D:\kb-svc\nssm\nssm.exe
-powershell -File scripts\services-install.ps1 -Backend nssm -Action install   # 需管理员
+powershell -File scripts\services-install.ps1 -Backend nssm -Action install -Start   # 需管理员
 
 # 方式 B（零下载兜底）：计划任务 —— 开机以 SYSTEM 运行
 powershell -File scripts\services-install.ps1 -Backend scheduled -Action install  # 需管理员
+
+# 已注册过、只想刷新配置（幂等，不会报 "服务已存在"）
+powershell -File scripts\services-install.ps1 -Action install
+# 想彻底重建
+powershell -File scripts\services-install.ps1 -Action install -Force
 
 # 验证 / 卸载
 powershell -File scripts\services-install.ps1 -Action status
@@ -258,8 +263,21 @@ D:\kb-svc\nssm\nssm.exe install kb-api  "D:\知识库\fault-kb\.venv\Scripts\pyt
 D:\kb-svc\nssm\nssm.exe set kb-api AppDirectory "D:\知识库\fault-kb"
 D:\kb-svc\nssm\nssm.exe set kb-api Start SERVICE_AUTO_START
 D:\kb-svc\nssm\nssm.exe set kb-api DependOnService postgresql-x64-16
+D:\kb-svc\nssm\nssm.exe set kb-api AppStdout D:\kb-data\logs\kb-api.out.log
 # kb-minio / kb-caddy 同理；Caddy 依赖 kb-api（反代目标先起）
 ```
+
+> **踩过的坑（三个都会让服务"注册成功但起不来"）**
+> 1. `AppStdout`/`AppStderr` 指向的**目录必须已存在**（`D:\kb-data\logs`），
+>    否则 nssm 打不开重定向文件，进程秒退。脚本已自动建目录。
+> 2. **MinIO 必须注入 `MINIO_ROOT_USER`/`MINIO_ROOT_PASSWORD`**，否则它会用默认
+>    `minioadmin/minioadmin`，与应用 `.env` 的 `KB_S3_*` 不匹配 → `storage_mode` 静默降级为 `LOCAL`。
+>    脚本从 `.env` 读取后注入。
+> 3. PostgreSQL 是原生服务，**不能用 `nssm set`**（会报 `is not a valid NSSM service`），
+>    改启动类型用 `Set-Service -StartupType Automatic`。
+>
+> 另外 `Start-Service kb-caddy` 时出现的"正在等待服务启动…"警告属正常：
+> nssm 外层进程要先起来再拉起 caddy，SCM 会等几秒才收到 RUNNING。
 
 ### 3.5 生产环境必做的四件事
 

@@ -29,8 +29,8 @@
 | I1-3/1-4 登录鉴权 + RBAC | ✅ |
 | I1-5 审计封装 + 埋点清单（append-only 触发器） | ✅ |
 | I0-2 MinIO 三桶 + 存储抽象（LOCAL/MINIO） | ✅ |
-| I0-3 Caddy 反代 / `KB_SERVE_STATIC` 同源托管 | 🟡 待装 caddy.exe |
-| I0-7 开机自启（nssm / 计划任务脚本） | 🟡 部署机执行 |
+| I0-3 Caddy 反代 / `KB_SERVE_STATIC` 同源托管 | ✅ |
+| I0-7 开机自启（kb-api / kb-minio / kb-caddy 已注册） | ✅ 待重启验证 |
 | I2 Word 导入 → 切片 → 检索 | ⬜ 下一步 |
 | I3~I7 案例 / 诊断三方案 / 闭环 / 统计 / 点检 | ⬜ |
 
