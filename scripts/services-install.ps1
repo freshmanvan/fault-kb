@@ -395,7 +395,12 @@ Write-Host ''
 if ($script:Problems.Count -gt 0) {
     Write-Host "完成，但有 $($script:Problems.Count) 条告警需要处理：" -ForegroundColor Yellow
     $script:Problems | ForEach-Object { Write-Host "  - $_" -ForegroundColor Yellow }
+    Write-Host '带告警时不要急着验收，先按上面提示处理。' -ForegroundColor Yellow
+} elseif ($Start) {
+    Write-Ok '全部完成：已注册并拉起，健康检查与档位自检通过'
+    Write-Host '验证"重启自愈"：重启整机 → 登录前别手动启动任何程序 → 再跑 -Action status。' -ForegroundColor Yellow
 } else {
-    Write-Ok '全部完成'
+    Write-Ok '全部完成（服务已注册，尚未启动）'
+    Write-Host '启动：Start-Service kb-minio, kb-api, kb-caddy' -ForegroundColor Yellow
+    Write-Host '或直接一步到位：-Action install -Start' -ForegroundColor Yellow
 }
-Write-Host '下一步：重启整机，然后 -Action status 验证四个组件都自动起来。' -ForegroundColor Yellow
