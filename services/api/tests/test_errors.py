@@ -37,3 +37,18 @@ def test_validation_error_shape(client: TestClient) -> None:
     assert body["message"] == "参数校验失败"
     assert isinstance(body["detail"], list)
     assert body["detail"]
+
+
+def test_healthz_contract(client: TestClient) -> None:
+    """健康检查的最小闭环（部署探针依赖它）。"""
+    resp = client.get("/api/v1/healthz")
+    assert resp.status_code == 200
+
+    body = resp.json()
+    assert body["status"] == "ok"
+    assert body["env"] == "dev"
+    assert body["vision_fallback_mode"] in {"off", "on_demand", "always"}
+
+
+def test_openapi_available_in_dev(client: TestClient) -> None:
+    assert client.get("/openapi.json").status_code == 200

@@ -1,0 +1,274 @@
+# 05 · 安装部署方法
+
+> 目标环境：**Windows 10/11 单机、内网、无 Linux、无容器**
+> 本文覆盖：装什么软件 → 装什么包 → 建什么库 → 怎么起服务 → 怎么注册为服务 → 怎么验收
+
+---
+
+## 1. 软件清单
+
+### 必装
+
+| 软件 | 版本 | 用途 | 校验命令 |
+|---|---|---|---|
+| **Git** | 最新 | 版本管理 | `git --version` |
+| **Python** | **3.12.x** | 后端运行时 | `python --version` |
+| **Node.js** | 20 / 22 / 24 LTS | 前端构建 | `node --version`（含 npm） |
+| **PostgreSQL 16** | 16.x | 业务 + 向量 + 全文 | `psql --version` |
+| **pgvector 扩展** | 0.8.x | 向量检索 | `select * from pg_available_extensions where name='vector';` |
+
+### 可选（按 MVP 形态取舍）
+
+| 软件 | 何时需要 | 不装的后果 |
+|---|---|---|
+| **MinIO** | 要对象存储（预签名 URL、`mc mirror` 备份） | `storage_mode=LOCAL`，文件落本地目录 |
+| **Caddy 2** | 要 HTTPS + 双静态托管 + 反代 | 开发期直连 8000 端口即可 |
+| **NSSM / WinSW** | 要注册 Windows 服务、开机自启 | 得手工起进程 |
+| **NVIDIA 驱动 + CUDA** | 要本地 embed / rerank / OCR | `/capabilities` 报 `embedding=false`，退化为关键词检索 |
+
+### 明确不需要
+
+`Docker` / `Docker Desktop` / `WSL2` / `Redis` / `Memurai` / `Garnet` / `Celery` / `OpenSearch` / `K8s`
+
+> 任务队列用 PostgreSQL `job` 表（`SKIP LOCKED`），缓存用 PG；MVP 只需一个数据库。
+
+---
+
+## 2. 安装步骤（从零到能登录）
+
+### 2.1 克隆仓库
+
+```powershell
+git clone https://github.com/<你的账号>/fault-kb.git D:\知识库\fault-kb
+cd D:\知识库\fault-kb
+```
+
+### 2.2 建 Python 虚拟环境（仓库根 `.venv`）
+
+```powershell
+# 若 python -m venv 失败（某些环境 ensurepip 受限），改用 virtualenv：
+python -m pip install virtualenv
+python -m virtualenv .venv --python 3.12
+
+# 装后端依赖（含数据层：sqlalchemy / psycopg / pgvector / alembic）
+cd services\api
+..\..\.venv\Scripts\python.exe -m pip install -e ".[dev]"
+cd ..\..
+```
+
+> ⚠️ `psycopg` 必须装 **binary** 版：`pip install --upgrade "psycopg[binary]>=3.2"`
+> 缺它会报 `no pq wrapper available ... libpq library not found`。
+
+### 2.3 装前端依赖
+
+```powershell
+npm --prefix apps ci        # 按 package-lock.json 精确安装
+```
+
+### 2.4 初始化数据库
+
+```powershell
+# ① 建角色 kb + 建库 kb + 装 vector/pg_trgm/ltree + 参数调优（幂等）
+powershell -ExecutionPolicy Bypass -File scripts\db-init.ps1 -Tuning
+
+# ② 若忘记/想重设密码，并写入 services\api\.env
+powershell -File scripts\set-db-password.ps1 -Password "你的强密码" -ResetRole
+
+# ③ 建全部 30 张表
+cd services\api
+..\..\.venv\Scripts\python.exe -m alembic upgrade head
+cd ..\..
+
+# ④ 灌种子数据（演示账号 / 阈值 / 字典 / 预警规则 / 示例设备）
+powershell -File scripts\seed.ps1
+```
+
+**数据库初始化做了什么**
+
+| 对象 | 内容 |
+|---|---|
+| 角色 | `kb`（登录角色，非超级用户） |
+| 数据库 | `kb`（UTF8 + `LC_COLLATE/CTYPE=C`，Windows 上最稳） |
+| 扩展 | `vector`（pgvector，须超级用户建）、`pg_trgm`、`ltree`、`uuid-ossp` |
+| 表 | 30 张业务表（模型见 `services/api/app/db/models/`） |
+| 参数 | `shared_buffers=8GB`（需重启）、`maintenance_work_mem=1900MB`、`work_mem=64MB`、`random_page_cost=1.1`、`effective_io_concurrency=0`（Windows 无 posix_fadvise）、`lc_messages='C'` |
+
+> 详细 SQL 见 `db/init/001~003`、`099_verify.sql`；验证：`powershell -File scripts\pg.ps1 -File db\init\099_verify.sql`
+
+### 2.5 配置 `.env`
+
+```powershell
+cd services\api
+Copy-Item .env.example .env
+# 至少设置：KB_DATABASE_URL（set-db-password.ps1 会自动写）、KB_JWT_SECRET（生产必改）
+```
+
+关键变量：
+
+| 变量 | 默认 | 说明 |
+|---|---|---|
+| `KB_APP_ENV` | `dev` | `prod` 时不挂载占位接口、关闭 `/docs` |
+| `KB_DATABASE_URL` | — | `postgresql+psycopg://kb:<密码>@127.0.0.1:5432/kb` |
+| `KB_JWT_SECRET` | `dev-only-change-me-in-env` | **生产必须改**，泄露等于所有账号被冒用 |
+| `KB_SEED_PASSWORD` | `Kb@123456` | 演示账号初始密码（仅 seed 用） |
+| `KB_SEARCH_MODE` | `AUTO` | `AUTO/HYBRID/VECTOR/KEYWORD_ONLY` |
+| `KB_STORAGE_MODE` | `LOCAL` | `LOCAL / MINIO` |
+| `KB_QUEUE_MODE` | `SYNC` | `SYNC / QUEUE` |
+| `KB_LLM_BASE_URL` / `KB_LLM_API_KEY` | 开发期 DeepSeek | 经 LLM 网关调用 |
+
+`.env` 查找顺序：`services/api/.env`（优先）→ `<当前工作目录>/.env`。
+
+### 2.6 起服务验证
+
+```powershell
+# 后端
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --port 8000 --app-dir services\api
+# 打开 http://127.0.0.1:8000/docs 看接口，或
+powershell -File scripts\pg.ps1 -Command "select 1"   # 顺带验证 psql 编码
+
+# 前端（另开窗口）
+npm --prefix apps run dev      # → http://127.0.0.1:5173
+
+# 依赖连通性一览
+powershell -File scripts\services-status.ps1
+```
+
+登录：`worker01 / Kb@123456`（一线）｜`manager01 / Kb@123456`（管理）。
+
+---
+
+## 3. 生产部署（Windows 原生服务）
+
+### 3.1 目录规划
+
+```
+D:\fault-kb            程序（git 仓库）
+D:\kb-svc              第三方服务程序（minio / caddy / nssm / 推理服务）
+D:\kb-data             数据（pg / minio / static / logs）—— 备份只备这个目录
+```
+
+### 3.2 MinIO（可选）
+
+```powershell
+$env:MINIO_ROOT_USER='kbadmin'; $env:MINIO_ROOT_PASSWORD='<强密码>'
+D:\kb-svc\minio\minio.exe server D:\kb-data\minio --address ":9000" --console-address ":9001"
+
+D:\kb-svc\minio\mc.exe alias set local http://127.0.0.1:9000 kbadmin '<强密码>'
+D:\kb-svc\minio\mc.exe mb local/raw local/thumb local/export
+```
+
+### 3.3 Caddy（HTTPS + 静态托管 + 反代）
+
+```caddyfile
+{
+    admin off
+    auto_https off       # 开发期 HTTP；上线改 on 并用单位 CA 或 tls internal
+}
+
+:8080 {
+    handle /api/* {
+        reverse_proxy 127.0.0.1:8000 {
+            flush_interval -1
+        }
+    }
+    handle /worker/* { uri strip_prefix /worker
+        root * D:\fault-kb\apps\dist
+        file_server
+    }
+    handle { root * D:\fault-kb\apps\dist
+        file_server
+    }
+}
+```
+
+```powershell
+D:\kb-svc\caddy\caddy.exe run --config D:\kb-svc\caddy\Caddyfile
+# 验证
+Invoke-WebRequest http://127.0.0.1:8080/api/v1/healthz -UseBasicParsing
+```
+
+### 3.4 注册为 Windows 服务（NSSM）
+
+```powershell
+# 以管理员 PowerShell 执行
+D:\kb-svc\nssm\nssm.exe install kb-postgres "D:\PostgreSQL\16\bin\pg_ctl.exe" "runservice -N kb-postgres -D D:\PostgreSQL\16\data -w"
+D:\kb-svc\nssm\nssm.exe install kb-api      "D:\知识库\fault-kb\.venv\Scripts\python.exe" "-m uvicorn app.main:app --host 127.0.0.1 --port 8000 --app-dir D:\知识库\fault-kb\services\api"
+D:\kb-svc\nssm\nssm.exe install kb-caddy    "D:\kb-svc\caddy\caddy.exe" "run --config D:\kb-svc\caddy\Caddyfile"
+D:\kb-svc\nssm\nssm.exe install kb-minio    "D:\kb-svc\minio\minio.exe" "server D:\kb-data\minio --address :9000 --console-address :9001"
+
+foreach ($s in 'kb-postgres','kb-api','kb-caddy','kb-minio') {
+  D:\kb-svc\nssm\nssm.exe set $s Start SERVICE_AUTO_START
+  D:\kb-svc\nssm\nssm.exe set $s AppDirectory "D:\知识库\fault-kb"
+}
+# MinIO 的账号密码用环境变量注入，不要写在命令行（会进进程列表）
+D:\kb-svc\nssm\nssm.exe set kb-minio AppEnvironmentExtra "MINIO_ROOT_USER=kbadmin" "MINIO_ROOT_PASSWORD=<强密码>"
+```
+
+### 3.5 生产环境必做的四件事
+
+1. `.env` 里 `KB_APP_ENV=prod`、`KB_JWT_SECRET` 换成随机长串、数据库密码换强密码；
+2. Windows Defender 排除 `D:\kb-data`、`D:\知识库\fault-kb\.venv`（否则首轮向量化会慢数倍）；
+3. 备份：`pg_dump -Fc` 日备 + MinIO `mc mirror`；**向量不备份**（由原文重建，GPU 下 10~20 分钟）；
+4. **整机重启一次**，确认所有服务自动恢复（这是"装完即冻结"的前置验证）。
+
+### 3.6 固化清单
+
+```powershell
+powershell -File scripts\gen-deployment-lock.ps1     # → deployment.lock
+```
+
+记录 OS / Python / npm / 依赖版本 / GPU 驱动 / git 提交，随交付归档。因为系统**装完即冻结**，
+将来重建环境按这份清单逐项复原即可（不做在线升级）。
+
+---
+
+## 4. 验收清单
+
+```powershell
+cd D:\知识库\fault-kb
+
+# 1) 门禁全绿
+powershell -ExecutionPolicy Bypass -File scripts\check.ps1
+
+# 2) 依赖连通性
+powershell -File scripts\services-status.ps1
+
+# 3) 数据库自检（扩展 / 1024 维向量 / HNSW）
+powershell -File scripts\pg.ps1 -File db\init\099_verify.sql
+
+# 4) 表结构（期望 30 张）
+powershell -File scripts\pg.ps1 -Command "select count(*) from information_schema.tables where table_schema='public' and table_name<>'alembic_version';"
+
+# 5) 契约对齐
+.\.venv\Scripts\python.exe scripts\api_contract_diff.py --check
+
+# 6) 登录可用
+$body = @{ username='worker01'; password='Kb@123456' } | ConvertTo-Json
+Invoke-RestMethod -Uri 'http://127.0.0.1:8000/api/v1/auth/login' -Method Post -Body $body -ContentType 'application/json; charset=utf-8'
+```
+
+| 检查项 | 通过标准 |
+|---|---|
+| 后端门禁 | ruff + pytest 全绿 |
+| 前端构建 | `npm --prefix apps run build` 成功 |
+| 数据库 | 30 张表；`vector/pg_trgm/ltree` 三扩展齐全；HNSW 索引存在 |
+| 接口 | 登录 200；employee 调 `/admin/whoami` 返回 403 |
+| 服务化 | 整机重启后所有服务自动恢复 |
+| 前端 | 打开 5173 能登录，菜单可点，能力告警条显示降级原因 |
+
+---
+
+## 5. 常见安装错误
+
+| 错误 | 原因 | 处理 |
+|---|---|---|
+| `python -m venv` 报 `ensurepip ... exit status 1` | ensurepip 在该环境受限 | 用 `virtualenv` 建 venv（见 2.2） |
+| `no pq wrapper available` | psycopg 缺 binary 版 | `pip install "psycopg[binary]>=3.2"` |
+| `password authentication failed for user "kb"` | `.env` 是占位密码 | `scripts\set-db-password.ps1 -Password xxx -ResetRole` |
+| `could not load library ... vector.dll` | pgvector 与 PG 版本/位数不匹配 | 用与 PG 16 x64 配套的 `vector.dll`（放 `PG\lib`） |
+| `CREATE EXTENSION vector` 权限拒绝 | pgvector 未标 `trusted` | 用 `postgres` 超级用户执行 `002_extensions.sql` |
+| `2097152 kB exceeds maximum 2097151 kB` | `maintenance_work_mem` 上限是 2GB−1kB | 用 `1900MB`（已在 `003_tuning.sql` 修正） |
+| `effective_io_concurrency` 值无效 | Windows 无 `posix_fadvise()` | 必须设为 `0`（已修正） |
+| 中文乱码 | 客户端/控制台/服务器消息三层编码不一致 | 用 `scripts\pg.ps1`；服务器侧已设 `lc_messages='C'` |
+| `.ps1` 报语法错 | PS 5.1 需要 UTF-8 with BOM | 保存为 UTF-8 with BOM |
+| `pip install` 卡住 | 内网限制 PyPI | 配镜像或离线 wheelhouse（`pip download` → `--no-index`） |
