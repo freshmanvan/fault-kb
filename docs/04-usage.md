@@ -40,6 +40,7 @@ powershell -ExecutionPolicy Bypass -File scripts\check.ps1
 | `capabilities.py` | 打印当前能力矩阵（看 `storage_mode` 是否降级） | — |
 | `caddy.ps1` | Caddy 检查/校验/启停（反代 8080 → API 8000） | `-Action check\|validate\|start\|stop\|status` |
 | `services-install.ps1` | 注册开机自启（NSSM 或计划任务） | `-Action dryrun\|install\|status\|uninstall` |
+| `make-sample-docs.py` | 生成样例故障文档（5 篇 docx，含表格与图片说明） | `-OutDir D:\kb-test-docs --force` |
 | `services-status.ps1` | 依赖连通性检查（PG / API / 可选件） | — |
 | `gen-deployment-lock.ps1` | 生成 `deployment.lock` 环境固化清单 | `-OutFile xxx` |
 | `commit.ps1` | 安全提交（避免终端吞掉中文/引号） | `"feat(I2-1): ..." -All -Push` |

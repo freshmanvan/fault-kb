@@ -57,6 +57,12 @@ class Settings(BaseSettings):
     capability_cache_ttl_seconds: float = 30.0
     probe_timeout_seconds: float = 0.4
 
+    # --- 知识入库（I2） ---
+    # 切片尺寸：中文约 1.5 字/token，1000 字 ≈ 660 token，落在 512~1024 区间
+    chunk_max_chars: int = 1000
+    chunk_min_chars: int = 200
+    max_upload_mb: int = 50
+
     # --- 数据库（P0-6 落地） ---
     database_url: str = "postgresql+psycopg://kb:kb@127.0.0.1:5432/kb"
     db_pool_size: int = 5

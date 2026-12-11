@@ -46,6 +46,8 @@ ignore = ["RUF001", "RUF002", "RUF003"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["B011"]
+# OOXML 模板是长串 XML，按行折断反而难以比对，E501 对其豁免
+"app/ingest/docx_writer.py" = ["E501"]
 
 [tool.ruff.format]
 quote-style = "double"
