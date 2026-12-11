@@ -23,9 +23,11 @@ pnpm-lock.yaml.bak
 !.env.example
 
 # ---- 运行数据（模型权重 / 上传 / 备份 / 日志） ----
-data/
-models/
-logs/
+# 仅忽略仓库根下的运行数据目录（不要写成 models/，它会误伤 app/db/models 这类源码包）
+/data/
+/models/
+/logs/
+
 *.log
 *.sqlite
 *.db
