@@ -35,6 +35,10 @@ powershell -ExecutionPolicy Bypass -File scripts\check.ps1
 | `set-db-password.ps1` | 设/重置数据库密码并写 `.env` | `-Password xxx -ResetRole` |
 | `seed.ps1` | 灌种子数据（账号/阈值/字典/预警规则） | `-Password xxx -ResetPassword` |
 | `api_contract_diff.py` | OpenAPI ↔ 前端 TS 契约比对 | `--check` 有阻断差异则退出 1 |
+| `minio-buckets.py` | 建 `raw/thumb/export` 三桶（零依赖 SigV4，无需 mc） | `--list` 只看不建 |
+| `storage-smoke.py` | 存储冒烟：写→读回→预签名直连下载→删除 | `--mode LOCAL` 可切成本地存储 |
+| `capabilities.py` | 打印当前能力矩阵（看 `storage_mode` 是否降级） | — |
+| `caddy.ps1` | Caddy 检查/校验/启停（反代 8080 → API 8000） | `-Action check\|validate\|start\|stop\|status` |
 | `services-status.ps1` | 依赖连通性检查（PG / API / 可选件） | — |
 | `gen-deployment-lock.ps1` | 生成 `deployment.lock` 环境固化清单 | `-OutFile xxx` |
 | `commit.ps1` | 安全提交（避免终端吞掉中文/引号） | `"feat(I2-1): ..." -All -Push` |

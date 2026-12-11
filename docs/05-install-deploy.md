@@ -112,7 +112,8 @@ Copy-Item .env.example .env
 | `KB_JWT_SECRET` | `dev-only-change-me-in-env` | **生产必须改**，泄露等于所有账号被冒用 |
 | `KB_SEED_PASSWORD` | `Kb@123456` | 演示账号初始密码（仅 seed 用） |
 | `KB_SEARCH_MODE` | `AUTO` | `AUTO/HYBRID/VECTOR/KEYWORD_ONLY` |
-| `KB_STORAGE_MODE` | `LOCAL` | `LOCAL / MINIO` |
+| `KB_STORAGE_MODE` | `MINIO` | `LOCAL / MINIO`；MINIO 不可用时自动降级 LOCAL 并写 `messages[]` |
+| `KB_S3_ENDPOINT` / `KB_S3_ACCESS_KEY` / `KB_S3_SECRET_KEY` | — | 对象存储地址与凭据（见 3.2） |
 | `KB_QUEUE_MODE` | `SYNC` | `SYNC / QUEUE` |
 | `KB_LLM_BASE_URL` / `KB_LLM_API_KEY` | 开发期 DeepSeek | 经 LLM 网关调用 |
 
@@ -147,45 +148,72 @@ D:\kb-svc              第三方服务程序（minio / caddy / nssm / 推理服�
 D:\kb-data             数据（pg / minio / static / logs）—— 备份只备这个目录
 ```
 
-### 3.2 MinIO（可选）
+### 3.2 MinIO（对象存储）
+
+MinIO 官方 Windows 包**只有 `minio.exe`，不带 `mc.exe`**。本项目用自带的零依赖脚本建桶，无需 `mc`：
 
 ```powershell
-$env:MINIO_ROOT_USER='kbadmin'; $env:MINIO_ROOT_PASSWORD='<强密码>'
-D:\kb-svc\minio\minio.exe server D:\kb-data\minio --address ":9000" --console-address ":9001"
+# ① 启动（开发机实测目录 D:\MinIO；生产建议 D:\kb-svc\minio + 数据 D:\kb-data\minio）
+$env:MINIO_ROOT_USER='admin'; $env:MINIO_ROOT_PASSWORD='admin123456'
+D:\MinIO\bin\minio.exe server D:\MinIO\data --address "127.0.0.1:9000" --console-address "127.0.0.1:9001"
 
-D:\kb-svc\minio\mc.exe alias set local http://127.0.0.1:9000 kbadmin '<强密码>'
-D:\kb-svc\minio\mc.exe mb local/raw local/thumb local/export
+# ② 建 raw / thumb / export 三桶（幂等，标准库 SigV4，无需 mc / boto3）
+.\.venv\Scripts\python.exe scripts\minio-buckets.py
+#    凭据默认从 services\api\.env 的 KB_S3_* 读取，也可显式传参：
+#    --endpoint http://127.0.0.1:9000 --access-key admin --secret-key admin123456
+
+# ③ 冒烟：写入 → 读回 → 预签名 URL 直连下载 → 删除（I0-2 验收点）
+.\.venv\Scripts\python.exe scripts\storage-smoke.py
+
+# ④ 确认系统识别到对象存储（不是降级到 LOCAL）
+.\.venv\Scripts\python.exe scripts\capabilities.py     # storage_mode 应为 MINIO
 ```
+
+`.env` 对应配置：
+
+```ini
+KB_STORAGE_MODE=MINIO
+KB_S3_ENDPOINT=http://127.0.0.1:9000
+KB_S3_ACCESS_KEY=admin
+KB_S3_SECRET_KEY=<密码>
+KB_S3_REGION=us-east-1
+```
+
+> ⚠️ 开发期用的是 MinIO root 账号；生产应建独立账号并只授权三桶，root 仅用于运维。
+> 控制台 `http://127.0.0.1:9001` 可肉眼确认桶与对象。
 
 ### 3.3 Caddy（HTTPS + 静态托管 + 反代）
 
-```caddyfile
-{
-    admin off
-    auto_https off       # 开发期 HTTP；上线改 on 并用单位 CA 或 tls internal
-}
+Caddy 是**单文件程序**，离线环境从有网机器下载 `caddy_windows_amd64.zip` 拷过来即可：
 
-:8080 {
-    handle /api/* {
-        reverse_proxy 127.0.0.1:8000 {
-            flush_interval -1
-        }
-    }
-    handle /worker/* { uri strip_prefix /worker
-        root * D:\fault-kb\apps\dist
-        file_server
-    }
-    handle { root * D:\fault-kb\apps\dist
-        file_server
-    }
-}
 ```
+下载：https://caddyserver.com/api/download?os=windows&arch=amd64
+放置：D:\kb-svc\caddy\caddy.exe
+配置：deploy\Caddyfile（仓库内，已按“单入口”写好）
+```
+
+`deploy\Caddyfile` 的核心是三点：`/api/*` 反代到 `127.0.0.1:8000`（`flush_interval -1` 不缓冲流式响应）、
+其余路径托管 `apps\dist` 静态文件、`try_files {path} /index.html` 让前端路由刷新不 404。
+带 hash 的 `/assets/*` 长缓存，`index.html` 不缓存。
 
 ```powershell
-D:\kb-svc\caddy\caddy.exe run --config D:\kb-svc\caddy\Caddyfile
-# 验证
+# 检查环境（找不到 caddy.exe 会打印下载指引并退出）
+powershell -File scripts\caddy.ps1
+
+# 校验配置 → 后台启动 → 自动校验 /api/v1/healthz
+powershell -File scripts\caddy.ps1 -Action start
+
+# 状态 / 停止
+powershell -File scripts\caddy.ps1 -Action status
+powershell -File scripts\caddy.ps1 -Action stop
+
+# 验证：经反代与直连应完全一致
 Invoke-WebRequest http://127.0.0.1:8080/api/v1/healthz -UseBasicParsing
+Invoke-WebRequest http://127.0.0.1:8000/api/v1/healthz -UseBasicParsing
 ```
+
+生产换 HTTPS 时只改 `deploy\Caddyfile` 末尾注释那段（域名 + `tls <证书> <私钥>` 或 `tls internal`），
+其余 handle 块不动。
 
 ### 3.4 注册为 Windows 服务（NSSM）
 

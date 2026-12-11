@@ -62,6 +62,7 @@ class Settings(BaseSettings):
     s3_endpoint: str = "http://127.0.0.1:9000"
     s3_access_key: str = Field(default="", repr=False)
     s3_secret_key: str = Field(default="", repr=False)
+    s3_region: str = "us-east-1"  # MinIO 接受任意值；AWS 需与桶所在区域一致
     s3_bucket_raw: str = "raw"
     s3_bucket_thumb: str = "thumb"
     s3_bucket_export: str = "export"

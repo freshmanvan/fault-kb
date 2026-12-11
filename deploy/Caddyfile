@@ -1,0 +1,51 @@
+# Caddy 反代 + 静态托管（I0-3）
+#
+# 设计意图：
+# - **单一入口**：前端与 API 同源，浏览器不产生跨域，JWT/上传/预签名都不需要 CORS 折腾；
+# - 开发期 `:8080` + HTTP；生产改成真实域/内网 IP + `tls internal` 或单位 CA（见文件末尾注释）；
+# - SPA 路由回退：`try_files {path} /index.html`，前端 history 模式刷新不 404。
+#
+# 用法：
+#   $env:KB_STATIC_ROOT='D:\知识库\fault-kb\apps\dist'
+#   D:\kb-svc\caddy\caddy.exe run --config deploy\Caddyfile
+
+{
+	admin off
+	# 开发期关闭自动 HTTPS；生产打开并配置证书来源
+	auto_https off
+}
+
+:8080 {
+	encode zstd gzip
+
+	# API 走反代，保持与直连 8000 完全相同的行为（含 SSE/流式响应不缓冲）
+	handle /api/* {
+		reverse_proxy 127.0.0.1:8000 {
+			flush_interval -1
+			header_up X-Forwarded-Prefix ""
+		}
+	}
+
+	# 其余全部当静态资源（Vue 打包产物），找不到文件就回退到 index.html
+	handle {
+		root * {$KB_STATIC_ROOT:D:/知识库/fault-kb/apps/dist}
+		try_files {path} /index.html
+		file_server
+	}
+
+	# 带 hash 的构建产物可长缓存；index.html 必须每次校验
+	@hashed path /assets/*
+	header @hashed Cache-Control "public, max-age=31536000, immutable"
+	@html path /index.html /
+	header @html Cache-Control "no-cache"
+}
+
+# ---- 生产（HTTPS）改法示例 -------------------------------------------------
+# {
+# 	admin off
+# 	auto_https off
+# }
+# kb.example.local:8443 {
+# 	tls D:/kb-data/certs/kb.crt D:/kb-data/certs/kb.key   # 单位 CA 签发；或 tls internal 自签
+# 	...同上 handle 块...
+# }

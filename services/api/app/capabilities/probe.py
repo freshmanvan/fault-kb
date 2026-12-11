@@ -83,17 +83,33 @@ def _resolve_search_mode(embedding_ok: bool, messages: list[str]) -> str:
 
 def _resolve_storage_mode(messages: list[str]) -> str:
     if settings.storage_mode == "MINIO":
-        if tcp_reachable(settings.s3_endpoint, settings.probe_timeout_seconds):
-            return "MINIO"
-        messages.append("对象存储（MinIO）不可用，已降级为本地文件存储（LOCAL）")
-        return "LOCAL"
+        if not tcp_reachable(settings.s3_endpoint, settings.probe_timeout_seconds):
+            messages.append("对象存储（MinIO）不可用，已降级为本地文件存储（LOCAL）")
+            return "LOCAL"
+        # TCP 通了不代表桶就绪/凭据正确，再打一次 HEAD 桶（毫秒级）
+        try:
+            from app.storage.factory import build_storage
 
-    # 本地存储：仅做目录检查，不阻断
+            backend = build_storage("MINIO")
+            ok, detail = backend.healthz()  # type: ignore[attr-defined]
+            if not ok:
+                messages.append(f"对象存储（MinIO）健康检查失败，已降级为本地存储：{detail}")
+                return "LOCAL"
+            return "MINIO"
+        except Exception as exc:
+            messages.append(f"对象存储（MinIO）初始化失败，已降级为本地存储：{str(exc)[:120]}")
+            return "LOCAL"
+
+        # 本地存储：仅做目录检查，不阻断
     target = Path(settings.local_storage_dir)
+    if not target.is_absolute():
+        from app.core.config import SERVICE_DIR
+
+        target = SERVICE_DIR / target
     try:
         target.mkdir(parents=True, exist_ok=True)
     except OSError:
-        messages.append(f"本地存储目录不可写（{settings.local_storage_dir}），请检查磁盘与权限")
+        messages.append(f"本地存储目录不可写（{target}），请检查磁盘与权限")
     return "LOCAL"
 
 
