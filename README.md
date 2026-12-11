@@ -128,6 +128,28 @@ powershell -ExecutionPolicy Bypass -File scripts\db-init.ps1
 powershell -ExecutionPolicy Bypass -File scripts\db-init.ps1 -Tuning
 ```
 
+### 表结构迁移（I1-1）
+
+```powershell
+cd services\api
+
+# 1) 装数据层依赖（sqlalchemy / psycopg / pgvector / alembic）
+..\..\.venv\Scripts\python.exe -m pip install -e ".[dev]"
+
+# 2) 建全部表（30 张，模型见 app/db/models/）
+..\..\.venv\Scripts\python.exe -m alembic upgrade head
+
+# 3) 查看版本 / 回滚
+..\..\.venv\Scripts\python.exe -m alembic current
+..\..\.venv\Scripts\python.exe -m alembic downgrade -1
+
+# 4) 改完模型后生成增量迁移（必须 review 后再 upgrade）
+..\..\.venv\Scripts\python.exe -m alembic revision --autogenerate -m "add xxx"
+```
+
+> ⚠️ **纪律**：首个迁移 `0001_initial_schema` 用 `Base.metadata.create_all()` 建表（表结构只写在模型里，单一事实来源）；
+> **此后的任何结构变更都必须是显式增量迁移**，不能再往 0001 里追加，否则线上库不会变。
+
 脚本会：自动探测 `psql`（注册表 → 常见路径 → PATH）→ 交互式输入 `postgres` 密码 → 生成 24 位强密码给角色 `kb` → 执行 `db\init\` 下的 SQL → 最后打印一行 `KB_DATABASE_URL` 供写入 `services\api\.env`。
 
 也可单独跑某个 SQL（注意：**PowerShell 里执行带引号的路径必须用调用运算符 `&`**）：
