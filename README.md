@@ -100,6 +100,7 @@ cd D:\知识库\fault-kb
 | `nvidia-smi` 不是命令 | 驱动未装或不在 PATH | 装 NVIDIA 驱动后重启；`gen-deployment-lock.ps1` 会自动跳过该项 |
 | **`alembic`/应用报 `ImportError: no pq wrapper available`**（`couldn't import psycopg 'python' implementation: libpq library not found`） | 装了 `psycopg` 但**没装 binary 版**，纯 Python 实现找不到 `libpq.dll` | ① **推荐**：`pip install --upgrade "psycopg[binary]>=3.2"`（自带 libpq，不依赖系统）；② 备选：把 `D:\PostgreSQL\16\bin` 加入 PATH（该目录下有 `libpq.dll`） |
 | `alembic` 报 `Target database is not up to date` / 表已存在 | 之前手动建过表，或重复跑了迁移 | `alembic stamp head` 标记已应用，或 `downgrade base` 清空后重来 |
+| **`password authentication failed for user "kb"`** | `.env` 里还是占位密码，或忘了 `db-init.ps1` 生成的随机密码 | `powershell -File scripts\set-db-password.ps1 -Password "新密码" -ResetRole`（重设库里密码 → 同步写 `.env` → 实测连接） |
 
 ---
 
@@ -129,6 +130,19 @@ powershell -ExecutionPolicy Bypass -File scripts\db-init.ps1
 # 顺带做参数调优（shared_buffers 等，改完需重启服务）
 powershell -ExecutionPolicy Bypass -File scripts\db-init.ps1 -Tuning
 ```
+
+### 数据库口令（认证失败时用）
+
+```powershell
+# 重设 kb 角色密码 → 同步写 services\api\.env → 用 psycopg 实测连接
+powershell -ExecutionPolicy Bypass -File scripts\set-db-password.ps1 -Password "KbDev_2026_ChangeMe" -ResetRole
+
+# 已知密码、只想写 .env（不改库）
+powershell -File scripts\set-db-password.ps1 -Password "已有密码"
+```
+
+> `.env` 查找顺序：`services\api\.env`（推荐）→ `<当前工作目录>\.env`。
+> 因此从仓库根启动服务也能读到 `services\api\.env`，不必把文件复制来复制去。
 
 ### 表结构迁移（I1-1）
 

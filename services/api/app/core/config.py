@@ -1,15 +1,22 @@
-"""配置中心（设计 6.2 / 3.4）。
+"""配置中心（方案 12 / 2.4）。
 
 原则：**任何可变项都不硬编码**——阈值、模型名、base_url、开关全部来自环境变量或 `.env`。
-P0-1 只落最小集；后续阶段按需扩展（阈值 τ_low/τ_high、model_registry、检索参数等）。
+
+`.env` 查找顺序（后者覆盖前者）：
+1. `services/api/.env`（服务目录，**与启动时的工作目录无关**，推荐放这里）
+2. `<当前工作目录>/.env`（兼容从仓库根启动时的覆盖）
 """
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Literal
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# services/api/app/core/config.py -> services/api
+SERVICE_DIR = Path(__file__).resolve().parents[2]
 
 VisionFallbackMode = Literal["off", "on_demand", "always"]
 SearchMode = Literal["AUTO", "HYBRID", "VECTOR", "KEYWORD_ONLY"]
@@ -21,7 +28,7 @@ class Settings(BaseSettings):
     """运行时配置。环境变量优先级高于 `.env`。"""
 
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=(str(SERVICE_DIR / ".env"), ".env"),
         env_file_encoding="utf-8",
         env_prefix="KB_",
         extra="ignore",
