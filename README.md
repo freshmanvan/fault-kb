@@ -144,13 +144,45 @@ $dbPwd = 'KbDev_2026_ChangeMe'             # 换成你的强密码（不要用 <
 > 用 `<>` 包裹占位符也会报错（`<` 是 PowerShell 保留字符）。
 >
 > **中文乱码**：psql 在 Windows 上按 `client_encoding` 切换控制台代码页，默认跟随系统 GBK，
-> 与 `chcp 65001` 的 UTF-8 终端冲突。执行前加一行即可：
->
-> ```powershell
-> $env:PGCLIENTENCODING = 'UTF8'      # 让 psql 输出 UTF-8
-> ```
->
-> `db\init\*.sql` 的 `\echo` 已改为纯 ASCII，即使不设该变量也不会出现乱码。
+> 与 `chcp 65001` 的 UTF-8 终端冲突。**推荐直接用包装脚本**（见下），它一次性把终端、psql 客户端编码对齐并在结束时还原。
+
+### psql 中文乱码的彻底解决
+
+乱码有两个独立来源，必须同时处理：
+
+| 来源 | 决定什么 | 修法 |
+|---|---|---|
+| `client_encoding` | 查询结果、服务器消息的**正文**编码 | `$env:PGCLIENTENCODING = 'UTF8'` |
+| 控制台代码页 / `[Console]::OutputEncoding` | 终端按什么编码**解码** | `chcp 65001` + `[Console]::OutputEncoding = UTF8` |
+
+**方案 A（推荐）：用包装脚本，什么都不用记**
+
+```powershell
+# 跑 SQL 文件
+powershell -ExecutionPolicy Bypass -File scripts\pg.ps1 -File db\init\099_verify.sql
+powershell -File scripts\pg.ps1 -Database postgres -File db\init\003_tuning.sql
+
+# 跑内联 SQL
+powershell -File scripts\pg.ps1 -Command "select extname, extversion from pg_extension;"
+```
+
+**方案 B：把这 4 行放进 PowerShell 配置（$PROFILE），永久生效**
+
+```powershell
+chcp 65001 > $null
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+$env:PGCLIENTENCODING = 'UTF8'
+$env:LC_MESSAGES = 'C'
+```
+
+**方案 C：在 Git Bash 里跑 psql**（Git Bash 默认 UTF-8，中文最省心）
+
+```bash
+cd /d/知识库/fault-kb
+PGCLIENTENCODING=UTF8 /d/PostgreSQL/16/bin/psql.exe -U postgres -d kb -f db/init/099_verify.sql
+```
+
+> 另注：`db\init\*.sql` 里的 `\echo` 已全部改为纯 ASCII，即使编码没配好，脚本自身的标题也不会乱码。
 
 **为什么要 windows 也跑一遍**：路径分隔符、文件编码、长路径、`\r\n` 这类问题只有 Windows 上才暴露，而部署目标正是 Windows。
 

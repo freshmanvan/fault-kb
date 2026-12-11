@@ -20,8 +20,10 @@
 ALTER SYSTEM SET shared_buffers = '8GB';                -- ⚠️ 需要重启服务生效
 ALTER SYSTEM SET effective_cache_size = '24GB';
 ALTER SYSTEM SET work_mem = '64MB';
--- 建 HNSW 索引时用（15 万 chunk 建索引，2GB 明显快于默认 64MB）
-ALTER SYSTEM SET maintenance_work_mem = '2GB';
+-- 建 HNSW 索引时用（15 万 chunk 建索引，明显快于默认 64MB）
+-- ⚠️ 上限是 2097151 kB（约 2GB - 1kB），写 '2GB' 会报
+--    "2097152 kB exceeds maximum 2097151 kB"，所以用 1900MB
+ALTER SYSTEM SET maintenance_work_mem = '1900MB';
 -- NVMe：随机读接近顺序读
 ALTER SYSTEM SET random_page_cost = 1.1;
 ALTER SYSTEM SET effective_io_concurrency = 200;
