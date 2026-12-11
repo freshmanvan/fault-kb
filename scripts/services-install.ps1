@@ -157,13 +157,38 @@ function Initialize-Dirs {
     }
 }
 
+function Stop-AllServices {
+    # 必须按依赖**反序**停：kb-caddy 依赖 kb-api，Windows 会拒绝停被依赖的服务
+    # （现象：kb-api: STOP: 停止控制被发送到其他正在运行的服务所依赖的服务）
+    foreach ($name in @('kb-caddy', 'kb-api', 'kb-minio')) {
+        $svc = Get-Service -Name $name -ErrorAction SilentlyContinue
+        if (-not $svc -or $svc.Status -eq 'Stopped') { continue }
+        & $NssmExe stop $name confirm 2>&1 | Out-Null
+        if ($LASTEXITCODE -ne 0) {
+            Write-Warn2 "$name 用 nssm 停止失败，改用 Stop-Service -Force"
+            Stop-Service -Name $name -Force -ErrorAction SilentlyContinue
+        }
+        # 等待真正停下来（SCM 状态切换有延迟，否则后续 set 会被拒）
+        for ($i = 0; $i -lt 20; $i++) {
+            $svc.Refresh()
+            if ($svc.Status -eq 'Stopped') { break }
+            Start-Sleep -Milliseconds 300
+        }
+        $svc.Refresh()
+        if ($svc.Status -ne 'Stopped') {
+            Write-Warn2 "$name 仍为 $($svc.Status)，配置可能未完全生效"
+        } else {
+            Write-Ok "已停止 $name"
+        }
+    }
+}
+
 function Invoke-Nssm($s) {
     Write-Step "$($s.Name)（nssm）"
     if (-not (Test-Path $s.Exe)) { Write-Warn2 "跳过 $($s.Name)：缺 $($s.Exe)"; return }
 
     $svc = Get-Service -Name $s.Name -ErrorAction SilentlyContinue
     if ($svc -and $Force) {
-        & $NssmExe stop $s.Name confirm | Out-Null
         & $NssmExe remove $s.Name confirm | Out-Null
         Write-Ok "已移除旧服务 $($s.Name)（-Force）"
         $svc = $null
@@ -171,7 +196,7 @@ function Invoke-Nssm($s) {
 
     if ($svc) {
         # 幂等：已在册就只刷新程序与参数，避免 "CreateService(): 指定的服务已存在"
-        & $NssmExe stop $s.Name confirm | Out-Null
+        # 停止动作由 Stop-AllServices 统一处理（含依赖顺序）
         & $NssmExe set $s.Name Application $s.Exe | Out-Null
         & $NssmExe set $s.Name AppParameters $s.Args | Out-Null
         Write-Ok "$($s.Name) 已存在，刷新程序与参数"
@@ -215,6 +240,7 @@ function Invoke-Nssm($s) {
 
 function Invoke-NssmAll {
     Initialize-Dirs
+    Stop-AllServices
     foreach ($s in $services) { Invoke-Nssm $s }
 
     Write-Step 'PostgreSQL 启动类型'
@@ -304,6 +330,21 @@ function Invoke-Status {
         } catch {
             Write-Warn2 "$url 不可达"
         }
+    }
+
+    # 档位自检：服务进程实际跑在哪个 env（环境变量会覆盖 .env，历史上踩过 prod 残留的坑）
+    $expectedEnv = Get-EnvValue $EnvFile 'KB_APP_ENV'
+    if (-not $expectedEnv) { $expectedEnv = 'dev' }
+    try {
+        $health = Invoke-RestMethod "http://127.0.0.1:$ApiPort/api/v1/healthz" -TimeoutSec 5
+        $actualEnv = $health.env
+        if ($actualEnv -eq $expectedEnv) {
+            Write-Ok "运行档位 env=$actualEnv（与 .env 一致）"
+        } else {
+            Write-Warn2 "运行档位 env=$actualEnv，但 .env 写的是 $expectedEnv —— 检查 nssm get kb-api AppEnvironmentExtra 是否有残留"
+        }
+    } catch {
+        Write-Warn2 '无法读取 /healthz，跳过档位自检'
     }
     if (Test-Path $LogRoot) {
         Write-Step "错误日志尾部（$LogRoot）"
