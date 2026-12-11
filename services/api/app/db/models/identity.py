@@ -28,7 +28,12 @@ class SysUser(Base, PkMixin, TimestampMixin, SoftDeleteMixin):
     __table_args__ = (
         CheckConstraint("role IN ('employee','manager')", name="role"),
         CheckConstraint("status IN ('active','disabled','locked')", name="status"),
-        Index("uq_sys_user_username", "username", unique=True, postgresql_where=text("deleted_at IS NULL")),
+        Index(
+            "uq_sys_user_username",
+            "username",
+            unique=True,
+            postgresql_where=text("deleted_at IS NULL"),
+        ),
     )
 
     username: Mapped[str] = mapped_column(String(64), nullable=False)

@@ -98,6 +98,8 @@ cd D:\知识库\fault-kb
 | **改完 `.ps1` 后中文乱码 / 脚本报语法错** | Windows PowerShell 5.1 要求脚本为 **UTF-8 with BOM**，无 BOM 时按 ANSI 解析中文会炸 | 保存时选 "UTF-8 with BOM"；或执行：`$c=Get-Content -Raw -Encoding UTF8 x.ps1; [IO.File]::WriteAllText((Resolve-Path x.ps1),$c,(New-Object System.Text.UTF8Encoding($true)))` |
 | `pip install` 卡住 / SSL 错误 | 内网或代理限制 PyPI | 配镜像：`pip config set global.index-url https://pypi.tuna.tsinghua.edu.cn/simple`；或另一台联网机 `pip download -d wheelhouse -e ".[dev]"` 后拷过来 `pip install --no-index --find-links wheelhouse -e ".[dev]"` |
 | `nvidia-smi` 不是命令 | 驱动未装或不在 PATH | 装 NVIDIA 驱动后重启；`gen-deployment-lock.ps1` 会自动跳过该项 |
+| **`alembic`/应用报 `ImportError: no pq wrapper available`**（`couldn't import psycopg 'python' implementation: libpq library not found`） | 装了 `psycopg` 但**没装 binary 版**，纯 Python 实现找不到 `libpq.dll` | ① **推荐**：`pip install --upgrade "psycopg[binary]>=3.2"`（自带 libpq，不依赖系统）；② 备选：把 `D:\PostgreSQL\16\bin` 加入 PATH（该目录下有 `libpq.dll`） |
+| `alembic` 报 `Target database is not up to date` / 表已存在 | 之前手动建过表，或重复跑了迁移 | `alembic stamp head` 标记已应用，或 `downgrade base` 清空后重来 |
 
 ---
 

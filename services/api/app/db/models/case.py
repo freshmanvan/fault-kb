@@ -72,9 +72,7 @@ class FaultCase(Base, PkMixin, TimestampMixin, SoftDeleteMixin):
         JSONB, nullable=False, server_default=text("'{}'::jsonb")
     )
     verified: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    source_document_id: Mapped[int | None] = mapped_column(
-        BigInteger, ForeignKey("document.id")
-    )
+    source_document_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("document.id"))
     source_locator: Mapped[str | None] = mapped_column(String(255))
     source: Mapped[str] = mapped_column(String(24), nullable=False, default="admin_created")
     signature: Mapped[str | None] = mapped_column(String(64))
@@ -109,9 +107,7 @@ class CaseVersion(Base, PkMixin):
     """案例不可变版本快照（append-only）。"""
 
     __tablename__ = "case_version"
-    __table_args__ = (
-        Index("uq_case_version_case_id_version", "case_id", "version", unique=True),
-    )
+    __table_args__ = (Index("uq_case_version_case_id_version", "case_id", "version", unique=True),)
 
     case_id: Mapped[int] = mapped_column(
         BigInteger, ForeignKey("fault_case.id", ondelete="CASCADE"), nullable=False

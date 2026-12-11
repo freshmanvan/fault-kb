@@ -22,7 +22,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.db.base import Base, PkMixin, TimestampMixin, SoftDeleteMixin
+from app.db.base import Base, PkMixin, SoftDeleteMixin, TimestampMixin
 
 
 class InspectionSession(Base, PkMixin, TimestampMixin, SoftDeleteMixin):

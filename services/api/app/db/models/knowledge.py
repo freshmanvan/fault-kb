@@ -113,7 +113,8 @@ class DocumentChunk(Base, PkMixin):
         BigInteger, ForeignKey("document.id", ondelete="CASCADE"), nullable=False
     )
     section_id: Mapped[int | None] = mapped_column(
-        BigInteger, ForeignKey("document_section.id"),
+        BigInteger,
+        ForeignKey("document_section.id"),
     )
     sequence: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     chunk_type: Mapped[str] = mapped_column(String(16), nullable=False, default="TEXT")
