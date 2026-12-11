@@ -204,6 +204,12 @@ function Invoke-Nssm($s) {
     if ($pairs.Count -gt 0) {
         & $NssmExe set $s.Name AppEnvironmentExtra @pairs | Out-Null
         Write-Ok "$($s.Name) 环境变量：$($pairs -join ' , ')"
+    } else {
+        # 必须显式清空：nssm 的 AppEnvironmentExtra 是"粘住"的，不重置就会一直沿用旧值。
+        # 踩过的坑：早期脚本给 kb-api 注入过 KB_APP_ENV=prod，环境变量优先级高于 .env，
+        # 结果服务一直跑在 prod 档位 —— 占位接口不挂载，前端页面接口全 404，且难察觉。
+        & $NssmExe reset $s.Name AppEnvironmentExtra | Out-Null
+        Write-Ok "$($s.Name) 已清空附加环境变量（配置以 services\api\.env 为准）"
     }
 }
 

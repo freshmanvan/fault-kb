@@ -267,7 +267,7 @@ D:\kb-svc\nssm\nssm.exe set kb-api AppStdout D:\kb-data\logs\kb-api.out.log
 # kb-minio / kb-caddy 同理；Caddy 依赖 kb-api（反代目标先起）
 ```
 
-> **踩过的坑（三个都会让服务"注册成功但起不来"）**
+> **踩过的坑（前三个会让服务"注册成功但起不来"，第四个会让它"起来了但行为不对"）**
 > 1. `AppStdout`/`AppStderr` 指向的**目录必须已存在**（`D:\kb-data\logs`），
 >    否则 nssm 打不开重定向文件，进程秒退。脚本已自动建目录。
 > 2. **MinIO 必须注入 `MINIO_ROOT_USER`/`MINIO_ROOT_PASSWORD`**，否则它会用默认
@@ -275,6 +275,11 @@ D:\kb-svc\nssm\nssm.exe set kb-api AppStdout D:\kb-data\logs\kb-api.out.log
 >    脚本从 `.env` 读取后注入。
 > 3. PostgreSQL 是原生服务，**不能用 `nssm set`**（会报 `is not a valid NSSM service`），
 >    改启动类型用 `Set-Service -StartupType Automatic`。
+> 4. **`AppEnvironmentExtra` 是"粘住"的**：注入过的变量，之后不显式 `nssm reset` 就会一直生效，
+>    而环境变量优先级**高于** `.env`。踩过的坑：早期脚本给 kb-api 注入过 `KB_APP_ENV=prod`，
+>    服务于是一直跑在 prod 档位 —— 占位接口不挂载、前端页面接口全 404，还极难看出来
+>    （日志只会提示"生产环境仍在使用默认 JWT 密钥"）。现在脚本对"无附加变量"的服务主动 `reset`。
+>    自检：`nssm get kb-api AppEnvironmentExtra` 应为空，且 `GET /api/v1/healthz` 的 `env` 字段应为 `dev`。
 >
 > 另外 `Start-Service kb-caddy` 时出现的"正在等待服务启动…"警告属正常：
 > nssm 外层进程要先起来再拉起 caddy，SCM 会等几秒才收到 RUNNING。
