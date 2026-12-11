@@ -110,6 +110,7 @@ cd D:\知识库\fault-kb
 | 前端构建 | `npm --prefix apps run build` | `vue-tsc --noEmit && vite build` → `apps/dist/` |
 | 前端测试 | `npm --prefix apps run test` | `vitest run` |
 | **依赖连通性** | `powershell -ExecutionPolicy Bypass -File scripts\services-status.ps1` | 端口探活 + 网关与 API 一致性（I0 的 DoD） |
+| **契约比对** | `.\.venv\Scripts\python.exe scripts\api_contract_diff.py` | OpenAPI ↔ 前端 TS 逐字段比对，产出 `docs/api-contract-diff.md` |
 | 生成固化清单 | `powershell -File scripts\gen-deployment-lock.ps1` | 环境版本快照 |
 | CI | `.github/workflows/ci.yml` | api 在 **ubuntu + windows** 双跑；web 用 `npm --prefix apps` |
 
@@ -245,7 +246,7 @@ PGCLIENTENCODING=UTF8 /d/PostgreSQL/16/bin/psql.exe -U postgres -d kb -f db/init
 - [x] PostgreSQL 16 + **pgvector** + `pg_trgm`/`ltree` 装好并调优（I0-1）
 - [ ] MinIO 三桶 `raw/thumb/export`（I0-2，**可后置到 I2 之前**；当前 `storage_mode=LOCAL`）
 - [ ] Caddy 反代 `/api/*` → 8000（I0-3）
-- [ ] OpenAPI 与 `apps/src/api/types.ts` 差异表（I0-6）
+- [x] OpenAPI 与 `apps/src/api/types.ts` 差异表（I0-6）→ `docs/api-contract-diff.md`（35 端点 / 1 已对齐 / 0 阻断差异）
 - [ ] 全部服务 NSSM 注册 + 整机重启自启（I0-7）
 
 > 后续迭代见《实施计划表 v2.0》I0~I8。
