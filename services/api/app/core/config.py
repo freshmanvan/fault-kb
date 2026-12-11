@@ -12,6 +12,9 @@ from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 VisionFallbackMode = Literal["off", "on_demand", "always"]
+SearchMode = Literal["AUTO", "HYBRID", "VECTOR", "KEYWORD_ONLY"]
+StorageMode = Literal["LOCAL", "MINIO"]
+QueueMode = Literal["SYNC", "QUEUE"]
 
 
 class Settings(BaseSettings):
@@ -28,6 +31,18 @@ class Settings(BaseSettings):
     app_env: Literal["dev", "staging", "prod"] = "dev"
     app_version: str = "0.1.0"
     debug: bool = False
+
+    # --- 运行形态（方案 2.4 分级降级矩阵 L1/L2/L3） ---
+    # search_mode=AUTO 时按实际探测结果推导；显式指定则按指定值，探测失败自动降级并写 messages
+    search_mode: SearchMode = "AUTO"
+    storage_mode: StorageMode = "LOCAL"
+    queue_mode: QueueMode = "SYNC"
+    internet_enabled: bool = False
+    local_storage_dir: str = "data/objects"
+
+    # 能力探测（方案 2.4）：轻量 TCP 探测 + TTL 缓存，避免每次请求都探
+    capability_cache_ttl_seconds: float = 30.0
+    probe_timeout_seconds: float = 0.4
 
     # --- 数据库（P0-6 落地） ---
     database_url: str = "postgresql+psycopg://kb:kb@127.0.0.1:5432/kb"

@@ -240,10 +240,11 @@ PGCLIENTENCODING=UTF8 /d/PostgreSQL/16/bin/psql.exe -U postgres -d kb -f db/init
 - [x] CI 三路：prep / api(ubuntu) / api(windows)，web 自动启用
 - [x] `deployment.lock` 生成脚本可用
 - [x] 后端路由前缀已对齐前端：`/api/v1/*`
-- [ ] PostgreSQL 16 + **pgvector** + `pg_trgm`/`ltree` 装好（I0-1）
-- [ ] MinIO 三桶 `raw/thumb/export`（I0-2）
+- [x] **统一错误响应 + `X-Request-ID` 贯穿**（I0-4）
+- [x] **`GET /api/v1/capabilities` 返回降级矩阵**（I0-5）：无向量服务时自动 `KEYWORD_ONLY`，`messages` 给出人话原因
+- [x] PostgreSQL 16 + **pgvector** + `pg_trgm`/`ltree` 装好并调优（I0-1）
+- [ ] MinIO 三桶 `raw/thumb/export`（I0-2，**可后置到 I2 之前**；当前 `storage_mode=LOCAL`）
 - [ ] Caddy 反代 `/api/*` → 8000（I0-3）
-- [ ] `GET /api/v1/capabilities` 返回降级矩阵（I0-5）
 - [ ] OpenAPI 与 `apps/src/api/types.ts` 差异表（I0-6）
 - [ ] 全部服务 NSSM 注册 + 整机重启自启（I0-7）
 

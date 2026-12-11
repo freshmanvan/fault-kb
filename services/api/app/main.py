@@ -1,7 +1,7 @@
 """应用入口。
 
-分层出口约定（设计 4.1）：业务代码访问模型**只能**经 `llm/gateway`，
-P0-1 阶段尚未落地网关，先用最小骨架把装配关系固定下来。
+分层出口约定（方案 2.1）：业务代码访问模型**只能**经 `llm/gateway`；
+访问检索只经 `retrieval/`。当前阶段先把装配关系与横切能力固定下来。
 """
 
 from __future__ import annotations
@@ -10,15 +10,22 @@ from fastapi import FastAPI
 
 from app.api import api_router
 from app.core.config import settings
+from app.core.errors import register_exception_handlers
+from app.core.middleware import RequestContextMiddleware
 
 
 def create_app() -> FastAPI:
     app = FastAPI(
-        title="故障分析知识库系统 · API",
+        title="智能诊断故障知识库系统 · API",
         version=settings.app_version,
         docs_url="/docs" if settings.app_env != "prod" else None,
         redoc_url=None,
     )
+
+    # 横切：trace_id 贯穿 + 统一错误响应（方案 9.1）
+    app.add_middleware(RequestContextMiddleware)
+    register_exception_handlers(app)
+
     app.include_router(api_router, prefix="/api/v1")
     return app
 
