@@ -34,24 +34,30 @@
     powershell -ExecutionPolicy Bypass -File scripts\pg.ps1 -File db\init\099_verify.sql
     powershell -File scripts\pg.ps1 -Database kb -Command "select extname from pg_extension;"
 #>
-[CmdletBinding(DefaultParameterSetName = "File")]
+[CmdletBinding()]
 param(
     [string]$Database = "kb",
     [string]$User = "postgres",
     [string]$HostName = "127.0.0.1",
     [int]$Port = 5432,
-
-    [Parameter(ParameterSetName = "File", Mandatory = $true)]
     [string]$File,
-
-    [Parameter(ParameterSetName = "Command", Mandatory = $true)]
     [string]$Command,
-
     [string]$PgBin
 )
 
 $ErrorActionPreference = "Stop"
 $RepoRoot = Split-Path -Parent $PSScriptRoot
+
+if (-not $File -and -not $Command) {
+    Write-Host ""
+    Write-Host "usage:" -ForegroundColor Yellow
+    Write-Host "  powershell -ExecutionPolicy Bypass -File scripts\pg.ps1 -File db\init\099_verify.sql"
+    Write-Host "  powershell -File scripts\pg.ps1 -Database postgres -File db\init\003_tuning.sql"
+    Write-Host "  powershell -File scripts\pg.ps1 -Command `"select extname from pg_extension;`""
+    Write-Host ""
+    Write-Host "optional: -User <name>  -Port <port>  -HostName <host>  -PgBin <psql dir>" -ForegroundColor DarkGray
+    exit 2
+}
 
 function Resolve-PgBin {
     param([string]$Hint)
@@ -108,9 +114,16 @@ try {
     $env:LC_MESSAGES = "C"
     $env:LANG = "C"
 
+    # 服务器端消息本地化由服务器 lc_messages 决定；超级用户可在会话级覆盖为英文，
+    # 这样错误/提示都是 ASCII，任何代码页下都不会乱码。
+    $oldOptions = $env:PGOPTIONS
+    if ($User -eq "postgres") {
+        $env:PGOPTIONS = "-c lc_messages=C"
+    }
+
     # ---- 组装并执行 ----
     $arguments = @("-U", $User, "-h", $HostName, "-p", "$Port", "-d", $Database, "-v", "ON_ERROR_STOP=1")
-    if ($PSCmdlet.ParameterSetName -eq "File") {
+    if ($File) {
         $path = $File
         if (-not [System.IO.Path]::IsPathRooted($path)) { $path = Join-Path $RepoRoot $path }
         if (-not (Test-Path $path)) {
@@ -128,6 +141,9 @@ try {
     $code = $LASTEXITCODE
 }
 finally {
+    if ($null -eq $oldOptions) { Remove-Item Env:\PGOPTIONS -ErrorAction SilentlyContinue }
+    else { $env:PGOPTIONS = $oldOptions }
+
     if ($null -eq $oldClient) { Remove-Item Env:\PGCLIENTENCODING -ErrorAction SilentlyContinue }
     else { $env:PGCLIENTENCODING = $oldClient }
 

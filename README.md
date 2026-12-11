@@ -148,39 +148,55 @@ $dbPwd = 'KbDev_2026_ChangeMe'             # 换成你的强密码（不要用 <
 
 ### psql 中文乱码的彻底解决
 
-乱码有两个独立来源，必须同时处理：
+乱码有**三个**独立来源，只修前两个仍会看到残留乱码：
 
-| 来源 | 决定什么 | 修法 |
-|---|---|---|
-| `client_encoding` | 查询结果、服务器消息的**正文**编码 | `$env:PGCLIENTENCODING = 'UTF8'` |
-| 控制台代码页 / `[Console]::OutputEncoding` | 终端按什么编码**解码** | `chcp 65001` + `[Console]::OutputEncoding = UTF8` |
+| # | 来源 | 决定什么 | 修法 |
+|---|---|---|---|
+| 1 | `client_encoding` | 查询结果、消息**正文**的字节编码 | `$env:PGCLIENTENCODING = 'UTF8'` |
+| 2 | 控制台代码页 / `[Console]::OutputEncoding` | 终端按什么编码**解码** | `chcp 65001` + `[Console]::OutputEncoding = UTF8` |
+| 3 | **服务器 `lc_messages`** | 服务器发回的**消息是否本地化为中文** | `SET lc_messages='C'` 或 `ALTER SYSTEM SET lc_messages='C'` |
 
-**方案 A（推荐）：用包装脚本，什么都不用记**
+第 3 点最容易被忽略：`错误: 参数 ... 的值无效` 这类文本是 **PostgreSQL 服务器**生成的，客户端编码设对了它依然是中文，在编码来回转换时又错位。让服务器直接说英文（ASCII）才是真正根治。
+
+**方案 A（推荐）：用包装脚本，三件事一次搞定**
 
 ```powershell
 # 跑 SQL 文件
 powershell -ExecutionPolicy Bypass -File scripts\pg.ps1 -File db\init\099_verify.sql
-powershell -File scripts\pg.ps1 -Database postgres -File db\init\003_tuning.sql
+powershell -File scripts\pg.ps1 -Database postgres -File db\init\003_tuning.sql   # 调优脚本要连 postgres 库
 
 # 跑内联 SQL
 powershell -File scripts\pg.ps1 -Command "select extname, extversion from pg_extension;"
+
+# 无参数运行会打印用法
 ```
 
-**方案 B：把这 4 行放进 PowerShell 配置（$PROFILE），永久生效**
+脚本会：对齐终端与客户端编码 → 对超级用户附加 `PGOPTIONS=-c lc_messages=C`（服务器消息英文）→ 执行 → 全部还原。
+
+**方案 B：永久生效（写进 `$PROFILE`）**
 
 ```powershell
 chcp 65001 > $null
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 $env:PGCLIENTENCODING = 'UTF8'
-$env:LC_MESSAGES = 'C'
 ```
 
-**方案 C：在 Git Bash 里跑 psql**（Git Bash 默认 UTF-8，中文最省心）
+再让服务器也说英文（一次就好，进 `postgresql.conf`）：
+
+```sql
+ALTER SYSTEM SET lc_messages = 'C';
+SELECT pg_reload_conf();
+```
+
+（`003_tuning.sql` 已经包含这一条。）
+
+**方案 C：在 Git Bash 里跑 psql**（Git Bash 默认 UTF-8，最省心）
 
 ```bash
 cd /d/知识库/fault-kb
 PGCLIENTENCODING=UTF8 /d/PostgreSQL/16/bin/psql.exe -U postgres -d kb -f db/init/099_verify.sql
 ```
+> 注意：**连接前的错误**（如"密码认证失败"）走的是服务器启动握手前消息，不受 `lc_messages` 影响，可能仍是中文——但正文编码已正确，显示不会乱码。
 
 > 另注：`db\init\*.sql` 里的 `\echo` 已全部改为纯 ASCII，即使编码没配好，脚本自身的标题也不会乱码。
 

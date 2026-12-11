@@ -26,9 +26,15 @@ ALTER SYSTEM SET work_mem = '64MB';
 ALTER SYSTEM SET maintenance_work_mem = '1900MB';
 -- NVMe：随机读接近顺序读
 ALTER SYSTEM SET random_page_cost = 1.1;
-ALTER SYSTEM SET effective_io_concurrency = 200;
+-- ⚠️ Windows 没有 posix_fadvise()，effective_io_concurrency 必须为 0
+--    否则报：platform lacks posix_fadvise() -> must be set to 0
+ALTER SYSTEM SET effective_io_concurrency = 0;
 ALTER SYSTEM SET max_parallel_maintenance_workers = 4;
 ALTER SYSTEM SET wal_compression = 'on';
+
+-- 服务器端消息用英文（ASCII）：彻底避免中文消息在 Windows 控制台乱码
+-- （这是服务器侧 lc_messages，不是客户端；pg_reload_conf() 即可生效）
+ALTER SYSTEM SET lc_messages = 'C';
 
 -- 慢查询留痕（>1s）
 ALTER SYSTEM SET log_min_duration_statement = '1000';
@@ -38,13 +44,13 @@ ALTER SYSTEM SET log_line_prefix = '%m [%p] %q%u@%d ';
 SELECT pg_reload_conf();
 
 \echo ''
-\echo '--- 当前关键参数 ---'
+\echo '--- current settings ---'
 SELECT name, setting, unit, pending_restart
 FROM pg_settings
 WHERE name IN (
     'shared_buffers', 'effective_cache_size', 'work_mem', 'maintenance_work_mem',
     'random_page_cost', 'effective_io_concurrency', 'max_parallel_maintenance_workers',
-    'wal_compression', 'log_min_duration_statement', 'max_connections'
+    'wal_compression', 'log_min_duration_statement', 'lc_messages', 'max_connections'
 )
 ORDER BY name;
 
