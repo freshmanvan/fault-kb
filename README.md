@@ -163,6 +163,44 @@ cd services\api
 ..\..\.venv\Scripts\python.exe -m alembic revision --autogenerate -m "add xxx"
 ```
 
+### 种子数据与登录（I1-2 / I1-3）
+
+```powershell
+# 1) 灌种子数据（幂等）：演示账号 + 配置阈值 + 预警规则 + 字典 + 示例设备
+powershell -ExecutionPolicy Bypass -File scripts\seed.ps1
+
+# 2) 重设演示账号密码
+powershell -File scripts\seed.ps1 -Password "Kb@2026Demo" -ResetPassword
+```
+
+**演示账号**（密码默认 `Kb@123456`，可用 `KB_SEED_PASSWORD` 覆盖）：
+
+| 账号 | 角色 | 说明 |
+|---|---|---|
+| `worker01` | employee | 一线：诊断 / 案例 / 导入 / 知识库 / 岗位标准 / 点检 |
+| `manager01` | manager | 管理：以上全部 + 反馈审核 + 运营看板 |
+
+**接口自测**：
+
+```powershell
+# 登录拿 token（PowerShell 5.1 注意用 UTF-8 编码 body）
+$body = @{ username='worker01'; password='Kb@123456' } | ConvertTo-Json
+$login = Invoke-RestMethod -Uri 'http://127.0.0.1:8000/api/v1/auth/login' -Method Post -Body $body -ContentType 'application/json; charset=utf-8'
+
+# 当前用户
+Invoke-RestMethod -Uri 'http://127.0.0.1:8000/api/v1/auth/me' -Headers @{ Authorization = "Bearer $($login.access_token)" }
+
+# RBAC 自检：employee 调管理接口应 403，manager 应 200
+Invoke-RestMethod -Uri 'http://127.0.0.1:8000/api/v1/admin/whoami' -Headers @{ Authorization = "Bearer $($login.access_token)" }
+```
+
+**前端联调**：`npm --prefix apps run dev` → `http://127.0.0.1:5173` → 用 `worker01 / Kb@123456` 登录。
+前端 `baseURL` 默认 `/api/v1`，Vite 已把 `/api` 代理到 `127.0.0.1:8000`，无需额外配置。
+
+> **测试分两档**：默认跑纯单元测试（无 DB）；要跑认证集成测试（含 RBAC）：
+> ```powershell
+> $env:KB_TEST_WITH_DB='1'; .\.venv\Scripts\python.exe -m pytest -q
+> ```
 > ⚠️ **纪律**：首个迁移 `0001_initial_schema` 用 `Base.metadata.create_all()` 建表（表结构只写在模型里，单一事实来源）；
 > **此后的任何结构变更都必须是显式增量迁移**，不能再往 0001 里追加，否则线上库不会变。
 
@@ -286,6 +324,10 @@ PGCLIENTENCODING=UTF8 /d/PostgreSQL/16/bin/psql.exe -U postgres -d kb -f db/init
 - [ ] Caddy 反代 `/api/*` → 8000（I0-3）
 - [x] OpenAPI 与 `apps/src/api/types.ts` 差异表（I0-6）→ `docs/api-contract-diff.md`（35 端点 / 1 已对齐 / 0 阻断差异）
 - [ ] 全部服务 NSSM 注册 + 整机重启自启（I0-7）
+- [x] **Alembic 建表 30 张 + 结构测试**（I1-1）
+- [x] **种子数据**（I1-2）：演示账号 / 阈值 / 预警规则 / 字典
+- [x] **`POST /auth/login` + `GET /auth/me`**（I1-3）：scrypt 口令 + HS256 JWT
+- [x] **RBAC**（I1-4）：employee 调管理接口返回 403
 
 > 后续迭代见《实施计划表 v2.0》I0~I8。
 

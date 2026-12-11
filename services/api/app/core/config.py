@@ -77,8 +77,17 @@ class Settings(BaseSettings):
     llm_model_chat: str = "deepseek-chat"
     llm_supports_vision: bool = False
 
-    # --- 视觉兜底开关（设计 3.4(2)，P0-12 落地） ---
+    # --- 视觉兜底开关（方案 3.4） ---
     vision_fallback_mode: VisionFallbackMode = "off"
+
+    # --- 认证（I1-3） ---
+    # ⚠️ 生产必须改：JWT 密钥泄露等于所有账号被冒用
+    jwt_secret: str = Field(default="dev-only-change-me-in-env", repr=False)
+    jwt_algorithm: Literal["HS256"] = "HS256"
+    token_issuer: str = "fault-kb"
+    access_token_ttl_minutes: int = 480  # 一个班次 8 小时
+    # 演示账号初始密码（仅 seed 用；生产环境不要设这个变量）
+    seed_password: str = Field(default="Kb@123456", repr=False)
 
 
 settings = Settings()

@@ -27,7 +27,7 @@ if [ -z "$trimmed" ]; then
 fi
 
 # 2) 格式校验
-if ! printf '%s' "$first" | grep -Eq '^(feat|fix|refactor|test|docs|chore|perf|style|build|ci)(\([A-Za-z0-9_.-]+\))?: .+'; then
+if ! printf '%s' "$first" | grep -Eq '^(feat|fix|refactor|test|docs|chore|perf|style|build|ci)(\([A-Za-z0-9_.,/-]+\))?: .+'; then
     echo "" >&2
     echo "[commit-msg] ✗ 提交信息不符合规范：$first" >&2
     echo "[commit-msg]   要求：<type>(<scope>): <subject>" >&2

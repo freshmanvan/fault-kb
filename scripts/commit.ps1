@@ -61,7 +61,7 @@ if (-not $git) {
     exit 1
 }
 
-$pattern = '^(feat|fix|refactor|test|docs|chore|perf|style|build|ci)(\([A-Za-z0-9_.\-]+\))?: .+'
+$pattern = '^(feat|fix|refactor|test|docs|chore|perf|style|build|ci)(\([A-Za-z0-9_.\-,/]+\))?: .+'
 
 $msg = $Message.Trim()
 if ([string]::IsNullOrWhiteSpace($msg)) {
