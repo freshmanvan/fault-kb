@@ -9,6 +9,7 @@ from fastapi import Depends, Header, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.audit import audit_denied
 from app.core.security import TokenError, decode_token
 from app.db import session_scope
 from app.db.models import SysUser
@@ -63,10 +64,14 @@ CurrentUser = Annotated[SysUser, Depends(get_current_user)]
 
 
 def require_role(*roles: str):
-    """角色校验依赖工厂：`Depends(require_role("manager"))`。"""
+    """角色校验依赖工厂：`Depends(require_role("manager"))`。
+
+    越权时**独立事务**写审计：这条路径必然抛异常回滚，同事务写入会一起消失。
+    """
 
     def _checker(user: CurrentUser) -> SysUser:
         if user.role not in roles:
+            audit_denied(None, user, f"需要角色 {roles}，实际 {user.role}")
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail=f"当前账号（{user.role}）无权执行该操作",
@@ -74,3 +79,7 @@ def require_role(*roles: str):
         return user
 
     return _checker
+
+
+#: 常用角色依赖：路由签名里直接写 `user: ManagerUser`
+ManagerUser = Annotated[SysUser, Depends(require_role("manager"))]

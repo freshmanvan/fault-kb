@@ -77,5 +77,20 @@ FROM pg_settings
 WHERE name IN ('shared_buffers', 'work_mem', 'maintenance_work_mem', 'random_page_cost', 'max_connections')
 ORDER BY name;
 
+\echo '========== 7) audit_log append-only triggers (migration 0002) =========='
+SELECT t.tgname                                  AS trigger_name,
+       pg_get_triggerdef(t.oid)                  AS definition
+FROM pg_trigger t
+JOIN pg_class c ON c.oid = t.tgrelid
+WHERE c.relname = 'audit_log' AND NOT t.tgisinternal
+ORDER BY t.tgname;
+
+SELECT CASE WHEN COUNT(*) >= 2 THEN '[OK] audit_log is append-only guarded'
+            ELSE '[WARN] missing append-only trigger: run alembic upgrade head'
+       END AS audit_guard_check
+FROM pg_trigger t
+JOIN pg_class c ON c.oid = t.tgrelid
+WHERE c.relname = 'audit_log' AND NOT t.tgisinternal;
+
 \echo ''
 \echo '[DONE] if no FAIL above, the database part of I0-1 passes'

@@ -92,20 +92,25 @@ Remove-Item Env:\KB_TEST_WITH_DB
 | `test_capabilities.py` | 契约字段、降级到 KEYWORD_ONLY、无密钥提示 | ❌ |
 | `test_errors.py` | 统一错误体、trace_id 生成/复用、422 结构 | ❌ |
 | `test_scaffold.py` | 占位接口形状、生产档位不挂载 | 部分 |
-| `test_auth_api.py` | 登录/错密码/未知用户/me/RBAC 403+200 | ✅ |
+| `test_auth_api.py` | 登录/错密码/未知用户/me/RBAC 403+200/失败计数锁定 | ✅ |
+| `test_storage.py` | 本地存储往返、路径穿越拦截、预签名签名与过期 | ❌ |
+| `test_static_site.py` | `/api` 优先、SPA 深链回退 index.html | ❌ |
+| `test_audit.py` | 动作名扫描（埋点不失效的保证）、快照瘦身、上下文采集、append-only 触发器 | 部分 |
 
 ---
 
 ## 5. 加一个接口的标准动作
 
 1. **读前端契约**：确认 `apps/src/api/index.ts` 里的调用方式与 `types.ts` 的返回类型。
-2. **写路由**：`app/api/routes/xxx.py`，用 `CurrentUser` / `require_role("manager")` 做鉴权，`DbSession` 注入会话。
+2. **写路由**：`app/api/routes/xxx.py`，用 `CurrentUser` / `ManagerUser` / `require_role("manager")` 做鉴权，`DbSession` 注入会话。
 3. **写 Pydantic 模型**：字段名、类型、可空性严格对齐 TS。
-4. **补测试**：放在 `tests/test_xxx.py`，需要库的用 `KB_TEST_WITH_DB` 网关。
-5. **跑契约比对**：`python scripts\api_contract_diff.py`，确认 0 阻断差异。
-6. **更新文档**：在 `docs/03-api-contract.md` 的状态列打勾。
+4. **补审计埋点**（写操作必须有）：先在 `app/core/audit.py::AUDIT_ACTIONS` 登记动作名，再调 `audit()`；失败路径用 `audit_isolated()`。清单见 `docs/06-audit-checklist.md`。
+5. **补测试**：放在 `tests/test_xxx.py`，需要库的用 `KB_TEST_WITH_DB` 网关。
+6. **跑契约比对**：`python scripts\api_contract_diff.py`，确认 0 阻断差异。
+7. **更新文档**：在 `docs/03-api-contract.md` 的状态列打勾。
 
 > 若该接口还在 `scaffold.py` 里占位，实现后**删除对应占位路由**，否则会出现两份实现。
+> 鉴权别手写 `if role != ...`：那样越权不会留审计；统一用 `require_role()` / `ManagerUser`。
 
 ---
 

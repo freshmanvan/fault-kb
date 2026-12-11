@@ -100,3 +100,62 @@ def test_rbac_manager_allowed(client: TestClient) -> None:
     resp = client.get("/api/v1/admin/whoami", headers={"Authorization": f"Bearer {token}"})
     assert resp.status_code == 200
     assert resp.json()["role"] == "manager"
+
+
+def test_login_failure_counter_persists_and_locks(client: TestClient) -> None:
+    """连续失败必须真的累加并锁定账号（I1-5 修掉的 bug：原实现写在会回滚的事务里）。"""
+    from app.core.security import hash_password
+    from app.db import session_scope
+    from app.db.models import AuditLog, SysUser
+    from sqlalchemy import select, text
+
+    username = "lockprobe01"
+    with session_scope() as db:
+        # 不能删用户：audit_log.actor_id 有外键（审计不可删是设计），所以复用+复位
+        user = db.scalar(select(SysUser).where(SysUser.username == username))
+        if user is None:
+            user = SysUser(
+                username=username,
+                display_name="锁定探针",
+                role="employee",
+                password_hash=hash_password(SEED_PASSWORD),
+                status="active",
+            )
+            db.add(user)
+            db.flush()
+        else:
+            user.failed_count = 0
+            user.status = "active"
+            user.is_active = True
+            user.password_hash = hash_password(SEED_PASSWORD)
+        probe_id = user.id
+        baseline = db.execute(text("select coalesce(max(id), 0) from audit_log")).scalar_one()
+
+    for attempt in range(1, 6):
+        resp = client.post("/api/v1/auth/login", json={"username": username, "password": "wrong"})
+        assert resp.status_code == 401, f"第 {attempt} 次应为 401"
+
+    with session_scope() as db:
+        user = db.scalar(select(SysUser).where(SysUser.username == username))
+        assert user is not None
+        assert user.failed_count == 5, f"失败计数应持久化为 5，实际 {user.failed_count}"
+        assert user.status == "locked", "达到阈值应锁定"
+
+        audits = db.execute(
+            text(
+                "select after from audit_log "
+                "where target_id = :i and action = 'auth.login_failed' and id > :b order by id"
+            ),
+            {"i": probe_id, "b": baseline},
+        ).all()
+        assert len(audits) == 5, "每次失败都要有一条独立事务的审计"
+        assert audits[-1][0]["locked"] is True
+
+        denied = db.scalars(
+            select(AuditLog).where(AuditLog.action == "auth.denied").order_by(AuditLog.id.desc())
+        ).first()
+        assert denied is not None and denied.trace_id, "越权审计应带 trace_id"
+
+    # 锁定后即使用正确密码也进不去
+    resp = client.post("/api/v1/auth/login", json={"username": username, "password": SEED_PASSWORD})
+    assert resp.status_code == 403

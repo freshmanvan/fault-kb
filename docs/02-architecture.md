@@ -283,6 +283,7 @@ flowchart LR
 | I1-1 | 30 张表模型 + Alembic 迁移 | ✅ |
 | I1-2 | 种子数据（账号/阈值/字典/预警规则） | ✅ |
 | I1-3/1-4 | 登录鉴权（scrypt + HS256 JWT）+ RBAC | ✅ |
+| I1-5 | 审计封装（双事务语义）+ append-only 触发器 | ✅ |
 | — | 只读列表占位（仅非生产） | ✅ 临时 |
 | I0-2 | MinIO 三桶 + 存储抽象（LOCAL/MINIO，零依赖 SigV4） | ✅ |
 | I0-3 | Caddy 反代 + 静态托管（配置与脚本就绪，待装 caddy.exe） | 🟡 半成品 |
