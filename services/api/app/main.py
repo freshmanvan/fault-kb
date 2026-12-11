@@ -11,6 +11,7 @@ import logging
 from fastapi import FastAPI
 
 from app.api import api_router
+from app.api.routes import scaffold
 from app.core.config import settings
 from app.core.errors import register_exception_handlers
 from app.core.middleware import RequestContextMiddleware
@@ -38,6 +39,12 @@ def create_app() -> FastAPI:
     register_exception_handlers(app)
 
     app.include_router(api_router, prefix="/api/v1")
+
+    # 仅开发/测试环境挂载"空数据占位"接口，让前端页面能正常渲染。
+    # 生产环境不挂载：这些路径保持 404，直到对应迭代真正实现（见 scaffold.py 说明）。
+    if settings.app_env != "prod":
+        app.include_router(scaffold.router, prefix="/api/v1")
+
     return app
 
 
